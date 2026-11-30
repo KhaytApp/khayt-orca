@@ -127,11 +127,13 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.c.view()["problem"], "unpaired")
         self.assertEqual(app.Controller(self.c.root, shop_factory=FakeShop).paired, None, "and after a restart")
 
-    def test_a_mac_without_the_routes_says_update_khayt(self):
+    def test_a_404_says_khayt_is_switched_off_not_too_old(self):
+        # Since the launch, a paired plugin's routes answer 404 while the shop
+        # has "Accept files from slicers" off: the words say that first.
         FakeShop.queue_answer = ShopError(404, "error")
         self.c.refresh_queue()
-        self.assertEqual(self.c.view()["problem"], "khayt-too-old")
-        self.assertIsNotNone(self.c.paired, "still paired: the Mac is older, not gone")
+        self.assertEqual(self.c.view()["problem"], "khayt-switched-off")
+        self.assertIsNotNone(self.c.paired, "still paired: switched off, not gone")
 
     def test_updated_at_is_kept_when_a_refresh_fails(self):
         self.assertIsNone(self.c.view()["updatedAt"])
@@ -195,7 +197,7 @@ class TabScript(unittest.TestCase):
         self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in got.values() for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")
         self.assertEqual(got["ar"]["fresh"], "Sample Print Shop · حُدّث 11:02")
-        self.assertEqual(got["en"]["stale"]["text"], "Couldn't reach the Mac · showing 11:02")
+        self.assertEqual(got["en"]["stale"]["text"], "Couldn't reach Khayt · showing 11:02")
         self.assertTrue(got["en"]["stale"]["freshShown"] and got["en"]["stale"]["shopHidden"],
                         "the amber line takes the shop line's place")
         self.assertIn('id="fresh" hidden', tab.HTML.replace('class="sub warn" ', ''))

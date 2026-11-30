@@ -139,10 +139,12 @@ class Controller:
                 self.forget_pairing(tell_the_mac=False)
                 self.problem = "unpaired"
             elif e.status == 404:
-                # Paired, signed, and the queue route is not there: a Khayt for
-                # Mac older than this plugin (compat.MIN_KHAYT_MAC), or one with
-                # "Pair a slicer" switched off again.
-                self.problem = "khayt-too-old"
+                # Paired, signed, and the queue route is not there. Since the
+                # launch that is the shop's "Accept files from slicers" switched
+                # off (Khayt answers its ordinary 404 then), or, rarer, a Khayt
+                # older than compat.MIN_KHAYT_MAC / MIN_KHAYT_DESKTOP: said as
+                # switched off, with the update as the second reason.
+                self.problem = "khayt-switched-off"
             elif e.status != 429:
                 self.problem = e.reason
         except OSError:

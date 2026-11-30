@@ -69,10 +69,11 @@ class Compat(unittest.TestCase):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'^version = "([^"]+)"', text, re.M).group(1), compat.VERSION)
 
-    def test_no_khayt_release_carries_the_routes_yet(self):
-        # Set this at the first Khayt for Mac release that ships them switched on;
-        # the release workflow refuses a tag while it is None.
-        self.assertIsNone(compat.MIN_KHAYT_MAC)
+    def test_the_khayt_floors_are_none_or_a_version(self):
+        # Set at the first Khayt releases (Mac, desktop) that ship the routes
+        # switched on; the release workflow refuses a tag while either is None.
+        for v in (compat.MIN_KHAYT_MAC, compat.MIN_KHAYT_DESKTOP):
+            self.assertTrue(v is None or re.match(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$", v), v)
         self.assertEqual(compat.MIN_ORCA, "2.5.1")
 
     def test_manifest_is_a_record_the_directory_accepts(self):
@@ -81,20 +82,21 @@ class Compat(unittest.TestCase):
         self.assertEqual(m["package"], {"name": "khayt-orca", "file": "khayt_orca-0.1.0-py3-none-any.whl",
                                         "sha256": "a" * 64, "size": 48213})
         self.assertEqual((m["id"], m["version"], m["host"], m["hostVersion"]),
-                         ("app.khayt.orca", compat.VERSION, "orca", ">=2.5.1"))
-        self.assertNotIn("requires", m, "no Khayt for Mac release carries the routes yet")
+                         ("com.khaytapp.orca", compat.VERSION, "orca", ">=2.5.1"))
         self.assertNotIn("printer:send", m["scopes"], "v1 never prints")
         self.assertEqual(m["hostPermissions"], ["threading"], "its files are in Orca's own folder")
         json.dumps(m)
 
-    def test_once_a_mac_release_carries_the_routes_the_record_says_so(self):
-        old = compat.MIN_KHAYT_MAC
-        compat.MIN_KHAYT_MAC = "4.1.0"
+    def test_the_record_names_each_khayt_release_that_carries_the_routes(self):
+        old = (compat.MIN_KHAYT_MAC, compat.MIN_KHAYT_DESKTOP)
         try:
+            compat.MIN_KHAYT_MAC, compat.MIN_KHAYT_DESKTOP = None, None
+            self.assertNotIn("requires", compat.manifest("b" * 64, "khayt_orca-0.1.0-py3-none-any.whl", 1))
+            compat.MIN_KHAYT_MAC, compat.MIN_KHAYT_DESKTOP = "4.1.0", "4.13.0"
             m = compat.manifest("b" * 64, "khayt_orca-0.1.0-py3-none-any.whl", 1)
         finally:
-            compat.MIN_KHAYT_MAC = old
-        self.assertEqual(m["requires"], {"khayt": {"mac": ">=4.1.0"}})
+            compat.MIN_KHAYT_MAC, compat.MIN_KHAYT_DESKTOP = old
+        self.assertEqual(m["requires"], {"khayt": {"mac": ">=4.1.0", "desktop": ">=4.13.0"}})
         self.assertEqual(slicer_record_problems(m), [])
 
     def test_the_mirror_refuses_what_the_directory_refuses(self):

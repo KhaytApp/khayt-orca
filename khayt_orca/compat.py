@@ -5,23 +5,28 @@
 - `MIN_ORCA`: the oldest OrcaSlicer it is built and tested for. Orca's plugin
   system arrived in 2.5; the bundled CPython 3.12 of 2.5.1 is the floor in
   pyproject.toml.
-- `MIN_KHAYT_MAC`: the oldest Khayt for Mac whose LAN server has the connector
-  routes this plugin calls (`/api/connectors/self`, `slices`, `queue`).
-  **None until a Mac release ships them**: the routes are on Khayt's main but
-  dark behind "Pair a slicer", and no release carries them switched on. The
-  release workflow refuses to build a release while it is None, so a plugin
-  can never be published that no shop's Khayt can talk to.
+- `MIN_KHAYT_MAC`, `MIN_KHAYT_DESKTOP`: the oldest Khayt for Mac, and the
+  oldest Khayt for Windows/Linux, whose LAN server has the connector routes
+  this plugin calls (`/api/connectors/self`, `slices`, `queue`) switched on by
+  default (the launch, Nov 30: Mac 4.0.0-beta.44, Windows/Linux 4.13.0). The
+  release workflow refuses to build a release while either is None, so a
+  plugin can never be published that a shop's Khayt cannot talk to.
 - `PROTOCOL`: the connector protocol version (pairing v2, routes v1). A Mac that
   does not answer the routes is told apart at run time (`app.Controller`).
 """
 
 VERSION = "0.1.0"
 MIN_ORCA = "2.5.1"
-MIN_KHAYT_MAC = None
+# The launch (Nov 30): the first releases with the routes on by default.
+MIN_KHAYT_MAC = "4.0.0-beta.44"
+MIN_KHAYT_DESKTOP = "4.13.0"
 PROTOCOL = {"pairing": 2, "routes": 1}
 
 
-ID = "app.khayt.orca"
+# Reverse-DNS of the domain the plugin is published from (khaytapp.com): the
+# same id as its row in https://khaytapp.com/connectors/index.json, which the
+# directory checks this record against.
+ID = "com.khaytapp.orca"
 # What the plugin may use on the Mac, in the Mac's own words. Printing is not a
 # scope (v1 never prints). The Mac grants these at pairing; the record says them.
 SCOPES = ["slices:send", "queue:read"]
@@ -32,7 +37,7 @@ def manifest(sha256: str, wheel: str, size: int) -> dict:
     shape Khayt's lib/plugin-directory.js `checkSlicerRecord` accepts: which file,
     its hash and size (Orca checks no signature, so the hash is the only proof of
     a download), and what it needs. Data only. The record's `version` is the
-    package's; `requires` appears once a Khayt for Mac release carries the routes."""
+    package's; `requires` names each Khayt (Mac, desktop) whose release carries the routes."""
     record = {
         "kind": "slicer",
         "id": ID,
@@ -47,6 +52,11 @@ def manifest(sha256: str, wheel: str, size: int) -> dict:
         "source": "https://github.com/KhaytApp/khayt-orca",
         "licence": "MIT",
     }
+    khayt = {}
     if MIN_KHAYT_MAC:
-        record["requires"] = {"khayt": {"mac": ">=" + MIN_KHAYT_MAC}}
+        khayt["mac"] = ">=" + MIN_KHAYT_MAC
+    if MIN_KHAYT_DESKTOP:
+        khayt["desktop"] = ">=" + MIN_KHAYT_DESKTOP
+    if khayt:
+        record["requires"] = {"khayt": khayt}
     return record
