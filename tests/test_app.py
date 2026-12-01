@@ -201,6 +201,27 @@ class TabScript(unittest.TestCase):
         self.assertIn('id="fresh" hidden', tab.HTML.replace('class="sub warn" ', ''))
         self.assertTrue(got["en"]["stale"]["problemHidden"], "the amber line says it; not twice")
         self.assertEqual(got["en"]["check"], "418 207")
+        self.assertEqual(got["ar"]["check"], "418 207")
+
+    def test_the_check_number_reads_left_to_right_in_arabic(self):
+        # Dec 1 2026 (the Mac's #2876): in an RTL page a spaced 6-digit check is a
+        # paragraph whose groups swap, so "259 918" shows as "918 259" and a shop
+        # comparing it with Khayt's sheet refuses a real pairing. The number's own
+        # element is LTR whatever the page's direction, and nothing in the page's
+        # script takes that away.
+        import html.parser
+
+        class Find(html.parser.HTMLParser):
+            attrs = None
+
+            def handle_starttag(self, tag, attrs):
+                if dict(attrs).get("id") == "check":
+                    Find.attrs = dict(attrs)
+        Find().feed(tab.HTML)
+        self.assertIsNotNone(Find.attrs, "the check element is in the panel")
+        self.assertEqual(Find.attrs.get("dir"), "ltr")
+        script = tab.HTML[tab.HTML.index("<script"):]
+        self.assertNotRegex(script, r"\$\('check'\)\.(dir\b|setAttribute\(\s*'dir'|removeAttribute\(\s*'dir')")
 
     def test_stage_and_machine_words_are_the_macs(self):
         # Copied from Khayt (renderer/locales/{en,ar}.js queue.*, Words.swift
