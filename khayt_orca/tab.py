@@ -36,7 +36,7 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
   <div class="grow muted" style="white-space:normal" data-w="pairHow"></div>
   <input id="addr" placeholder="192.0.2.20:8765" autocomplete="off"><button class="primary" id="pairBtn" data-w="pair"></button>
 </div><div class="row" id="checkRow" hidden><div class="grow"><span data-w="checkHow"></span>
-  <div class="check" id="check"></div></div></div></div>
+  <div class="check" id="check" dir="ltr"></div></div></div></div>
 
 <div class="card" id="queueCard" hidden><h2><span data-w="queue"></span> <span class="muted" id="inbox"></span></h2><div id="jobs"></div></div>
 <div class="card" id="machinesCard" hidden><h2 data-w="machines"></h2><div id="machines"></div></div>
