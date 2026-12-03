@@ -138,10 +138,16 @@ class Controller:
             if e.reason in ("device-revoked", "device-unknown"):
                 self.forget_pairing(tell_the_mac=False)
                 self.problem = "unpaired"
+            elif e.status == 403 and e.reason == "connectors-off":
+                # The shop's "Accept files from slicers" is off: both Khayt apps
+                # answer 403 {"reason":"connectors-off"} on every connector route.
+                # Said in the plugin's own words, never the server's English (each
+                # app names its own place for the switch).
+                self.problem = "khayt-switched-off"
             elif e.status == 404:
-                # Paired, signed, and the queue route is not there: a Khayt for
-                # Mac older than this plugin (compat.MIN_KHAYT_MAC), or one with
-                # "Pair a slicer" switched off again.
+                # Paired, signed, and the route is not there at all: a Khayt
+                # older than compat.MIN_KHAYT_MAC / MIN_KHAYT_DESKTOP (one that
+                # is switched off says connectors-off, above).
                 self.problem = "khayt-too-old"
             elif e.status != 429:
                 self.problem = e.reason

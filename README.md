@@ -3,15 +3,30 @@
 An OrcaSlicer plugin that sends what you slice to your Khayt shop's **From slicer** inbox, and
 shows the shop's queue in a **Khayt** tab.
 
-**Not available yet.** Pair a slicer is switched off in current Khayt releases, and there is no
-release of this plugin to install. Both come after the plugin has been tested end to end
-against the Khayt app on a Mac.
+**Available** for OrcaSlicer 2.5.1 or later, with **Khayt for Mac 4.0.0-beta.44** or later or
+**Khayt for Windows or Linux 4.13.0** or later, on the same network as the computer running
+Khayt. Download it from [khaytapp.com/connectors](https://khaytapp.com/connectors/): the page
+shows the wheel's SHA-256, which is the same file as on this repository's release.
+
+## Setting it up
+
+1. In Khayt, open **Connected apps** (on Windows or Linux it is in the sidebar, under
+   Production) and turn on **Accept files from slicers**. Khayt starts its network server and
+   shows this computer's address.
+2. Click **Pair a slicer…**.
+3. In OrcaSlicer, install the plugin, open the **Khayt** tab and pair with the computer
+   running Khayt (pick it, or type the address Khayt shows).
+4. Both screens show the same 6-digit number. Check it, then approve in Khayt.
+
+Turning **Accept files from slicers** off stops every slicer sending; turning it on again
+needs no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
+slicer.
 
 ## What it does
 
-- **Pairs with the Khayt app on your Mac** over your shop's network. In Khayt you click **Pair a
-  slicer**; in the plugin you enter the address the Mac shows. Both screens show the same
-  6-digit number: check it, then approve on the Mac. The plugin never sees your LAN PIN.
+- **Pairs with the Khayt app** (Mac, Windows or Linux) over your shop's network. In Khayt you
+  click **Pair a slicer**; in the plugin you enter the address Khayt shows. Both screens show
+  the same 6-digit number: check it, then approve in Khayt. The plugin never sees your LAN PIN.
 - **Sends each exported file to the From slicer inbox.** Files wait in a local outbox until the
   Mac takes them, so a Mac that is off or busy loses nothing. In Khayt, the shop decides what
   each file becomes. Nothing creates a job, a quote or a print on its own, and the plugin never

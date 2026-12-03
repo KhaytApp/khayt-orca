@@ -127,11 +127,32 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.c.view()["problem"], "unpaired")
         self.assertEqual(app.Controller(self.c.root, shop_factory=FakeShop).paired, None, "and after a restart")
 
-    def test_a_mac_without_the_routes_says_update_khayt(self):
+    def test_connectors_off_says_switched_off(self):
+        # Both Khayt apps answer 403 {"reason":"connectors-off"} on every connector
+        # route while the shop has "Accept files from slicers" off (Dev Hub, Dec 1).
+        FakeShop.queue_answer = ShopError(403, "connectors-off")
+        self.c.refresh_queue()
+        self.assertEqual(self.c.view()["problem"], "khayt-switched-off")
+        self.assertIsNotNone(self.c.paired, "still paired: switched off, not gone")
+
+    def test_a_404_says_update_khayt(self):
+        # A route that is not there at all is a Khayt too old for the plugin:
+        # one that is merely switched off says connectors-off instead.
         FakeShop.queue_answer = ShopError(404, "error")
         self.c.refresh_queue()
         self.assertEqual(self.c.view()["problem"], "khayt-too-old")
-        self.assertIsNotNone(self.c.paired, "still paired: the Mac is older, not gone")
+        self.assertIsNotNone(self.c.paired)
+
+    def test_another_403_is_not_taken_for_switched_off(self):
+        FakeShop.queue_answer = ShopError(403, "connector-only")
+        self.c.refresh_queue()
+        self.assertEqual(self.c.view()["problem"], "connector-only")
+
+    def test_the_tab_has_its_own_words_for_both_and_never_echoes_the_server(self):
+        tab = open(os.path.join(os.path.dirname(app.__file__), "tab.py"), encoding="utf-8").read()
+        for key in ("'khayt-switched-off'", "'khayt-too-old'", "'pair_connectors-off'", "'pair_http-404'"):
+            self.assertEqual(tab.count(key), 2, "%s in English and Arabic" % key)
+        self.assertNotIn("under Production", tab, "the server's English (each app's own place) is never shown")
 
     def test_updated_at_is_kept_when_a_refresh_fails(self):
         self.assertIsNone(self.c.view()["updatedAt"])
@@ -195,7 +216,7 @@ class TabScript(unittest.TestCase):
         self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in got.values() for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")
         self.assertEqual(got["ar"]["fresh"], "Sample Print Shop · حُدّث 11:02")
-        self.assertEqual(got["en"]["stale"]["text"], "Couldn't reach the Mac · showing 11:02")
+        self.assertEqual(got["en"]["stale"]["text"], "Couldn't reach Khayt · showing 11:02")
         self.assertTrue(got["en"]["stale"]["freshShown"] and got["en"]["stale"]["shopHidden"],
                         "the amber line takes the shop line's place")
         self.assertIn('id="fresh" hidden', tab.HTML.replace('class="sub warn" ', ''))
