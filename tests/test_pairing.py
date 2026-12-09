@@ -143,7 +143,21 @@ class PairOnLan(unittest.TestCase):
         self.assertEqual(shown, [seen["check"]], "the plugin shows the Mac's number")
         self.assertEqual(paired.key, seen["key"], "both sides hold the same key")
         self.assertEqual(paired.base, "http://192.0.2.20:8765")
-        self.assertNotIn("pin", repr(seen["calls"]).lower(), "no PIN is ever sent")
+        # No PIN is ever sent: no field, header or path names one. (Not a substring
+        # search of the whole call: random base64 contains "pin" about 1 run in 12,
+        # which failed CI on Dec 9 2026.)
+        def keys(v):
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    yield str(k)
+                    yield from keys(x)
+            elif isinstance(v, list):
+                for x in v:
+                    yield from keys(x)
+        for call in seen["calls"]:
+            url, headers, body = call[1], call[2] or {}, call[3] if len(call) > 3 else None
+            named = [*(keys(json.loads(body)) if body else []), *headers, *url.lower().split("/")]
+            self.assertFalse([n for n in named if "pin" in str(n).lower()], call[:2])
 
     def test_denied(self):
         http, _ = self.mac(["waiting", "denied"])
