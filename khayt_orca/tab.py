@@ -136,7 +136,10 @@ function row(parent, cells) {
   parent.appendChild(r);
 }
 // Formatting only (2 decimals, grouped, Western digits); every figure is the Mac's.
-const amount = (n) => Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// In Arabic each figure is isolated left to right (U+2066…U+2069), so "-6.10" keeps its
+// minus in front instead of the bidi algorithm moving it to the end. textContent only.
+const ltr = (s) => W === WORDS.ar ? '\u2066' + s + '\u2069' : s;
+const amount = (n) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
 const money = (n, cur) => W.money(amount(n), cur);
 let qty = 1, qtyTimer = null;
 function pricing() {
@@ -166,7 +169,7 @@ function drawPrice(v) {
   if (sub) row(body, [[sub, 'grow muted']]);
   if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
   if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')
-    + (p.margin.pctOnCost != null ? W.onCost(Number(p.margin.pctOnCost).toFixed(1)) : W.ofPrice(Number(p.margin.pct).toFixed(1))), 'num']]);
+    + (p.margin.pctOnCost != null ? W.onCost(ltr(Number(p.margin.pctOnCost).toFixed(1))) : W.ofPrice(ltr(Number(p.margin.pct).toFixed(1)))), 'num']]);
   $('priceFoot').hidden = false;
   $('priceFoot').textContent = W.priced + (p.basis === 'measured' ? '' : ' · ' + W.assumed);
 }

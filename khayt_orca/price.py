@@ -9,7 +9,7 @@ fit is no price at all, never a guess.
 
 Nothing here touches disk. The price lives in the controller's memory, and is
 dropped whenever it might no longer be true (a new plate, a new quantity, a
-failed ask). Plan: ~/Khayt-proposals/orca-tab-price-plan.md (approved).
+failed ask).
 """
 
 from __future__ import annotations

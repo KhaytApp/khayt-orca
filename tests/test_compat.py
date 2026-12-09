@@ -69,6 +69,11 @@ class Compat(unittest.TestCase):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'^version = "([^"]+)"', text, re.M).group(1), compat.VERSION)
 
+    def test_the_controller_reports_this_version_unless_told_otherwise(self):
+        import inspect
+        from khayt_orca import app
+        self.assertEqual(inspect.signature(app.Controller).parameters["version"].default, compat.VERSION)
+
     def test_the_khayt_floors_are_none_or_a_version(self):
         # Set at the first Khayt releases (Mac, desktop) that ship the routes
         # switched on; the release workflow refuses a tag while either is None.

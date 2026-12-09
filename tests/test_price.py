@@ -299,6 +299,26 @@ class PriceTests(unittest.TestCase):
         self.c.refresh_scopes()
         self.assertIsNone(self.c.view()["price"])
 
+    def test_a_price_does_not_outlive_a_self_that_keeps_failing(self):
+        # Review of #7 (Dec 9): a shown price has no age on it. If /self cannot be
+        # read, the grant may be gone; after SCOPE_FAILS_DROP failures in a row the
+        # block goes, and one answer in between starts the count again.
+        self.export()
+        self.ask(PRICE_ONLY)
+        StrictShop.scopes = ShopError(503, "busy")
+        for _ in range(app.SCOPE_FAILS_DROP - 1):
+            self.c.refresh_scopes()
+        self.assertEqual(self.c.view()["price"]["state"], "on", "a blip keeps the price")
+        StrictShop.scopes = ["slices:send", "queue:read", "price:read"]
+        self.c.refresh_scopes()
+        StrictShop.scopes = OSError("no route to host")
+        for _ in range(app.SCOPE_FAILS_DROP - 1):
+            self.c.refresh_scopes()
+        self.assertEqual(self.c.view()["price"]["state"], "on", "the count started again")
+        self.c.refresh_scopes()
+        self.assertIsNone(self.c.view()["price"])
+        self.assertEqual(self.c.scopes, ["slices:send", "queue:read", "price:read"], "what was known is kept")
+
     def test_scopes_are_asked_at_most_once_a_minute(self):
         self.export()
         for _ in range(4):

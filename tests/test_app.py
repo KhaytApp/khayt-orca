@@ -268,7 +268,15 @@ class TabScript(unittest.TestCase):
         out = subprocess.run(["node", str(pathlib.Path(__file__).parent / "tab_smoke.js")], input=js,
                              capture_output=True, text=True, encoding="utf-8", check=True,
                              env={**os.environ, "TZ": "UTC"}).stdout
-        en, ar = json.loads(out)["en"]["price"], json.loads(out)["ar"]["price"]
+        en, ar_raw = json.loads(out)["en"]["price"], json.loads(out)["ar"]["price"]
+        # Arabic figures come wrapped in LTR isolates (U+2066…U+2069): checked below,
+        # stripped here so the words read as drawn.
+        ar = json.loads(json.dumps(ar_raw).replace("\\u2066", "").replace("\\u2069", ""))
+        self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الهامش | \u206640.20\u2069 ر.س · \u206647.7\u2069% فوق التكلفة")
+        self.assertEqual(ar_raw["negative"]["rows"][3], "الهامش | \u2066-6.30\u2069 ر.س · \u2066-4.8\u2069% فوق التكلفة",
+                         "a loss keeps its minus in front in Arabic")
+        self.assertEqual(en["negative"]["rows"][3], "Margin | SAR -6.30 · -4.8% on cost")
+        self.assertNotIn("\u2066", json.dumps(en, ensure_ascii=False), "English needs no isolates")
         self.assertTrue(en["off"]["hidden"], "off: no block at all, not a blank")
         self.assertTrue(en["unpaired"])
         self.assertEqual(en["on"]["rows"], ["Price | SAR 124.50", "3 × SAR 41.50 · rounded"])

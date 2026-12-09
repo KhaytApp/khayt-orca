@@ -16,7 +16,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-from . import pairing, price, transport
+from . import compat, pairing, price, transport
 from .outbox import Outbox
 
 PAIRED_FILE = "pairing.json"     # never "secret"/"cert"/"conf": Orca's audit hook refuses those
@@ -26,12 +26,15 @@ QUEUE_EVERY_HIDDEN = 60
 SLICE_CHECK_EVERY = 60
 # While a price is on screen: ask /self this often whether this device may still see it.
 SCOPES_EVERY = 60
+# /self failing this many times in a row: the shown price may no longer be this device's
+# to see, and it carries no age, so it goes (a later ask brings it back).
+SCOPE_FAILS_DROP = 3
 # What the shop did with a file once it was in the inbox. Settled ones are not asked about again.
 SETTLED = ("left-inbox", "expired", "gone")
 
 
 class Controller:
-    def __init__(self, root: str, *, version: str = "0.1.0", slicer_version: str = "",
+    def __init__(self, root: str, *, version: str = compat.VERSION, slicer_version: str = "",
                  shop_factory: Callable[[str, "pairing.Paired"], object] = transport.Shop,
                  clock: Callable[[], float] = time.time):
         self.root = root
@@ -50,6 +53,7 @@ class Controller:
         # `price` is what the tab draws (None: no block); `_plate` the last export's facts.
         self.scopes: Optional[list] = None      # from GET /api/connectors/self
         self.scopes_at = 0.0
+        self._scope_fails = 0                   # /self failures in a row
         self.qty = 1
         self.price: Optional[dict] = None
         self._plate: Optional[dict] = None
@@ -217,7 +221,15 @@ class Controller:
         try:
             got = self.shop().whoami().get("scopes")
         except (transport.ShopError, OSError):
-            return self.scopes                  # unknown now: keep what was known
+            # Unknown now: keep what was known, but not a price on screen for long.
+            self._scope_fails += 1
+            if self._scope_fails >= SCOPE_FAILS_DROP and self.price is not None:
+                with self._lock:
+                    self.price = None
+                    self._price_seq += 1
+                self.on_change()
+            return self.scopes
+        self._scope_fails = 0
         self.scopes = [s for s in got if isinstance(s, str)] if isinstance(got, list) else []
         self.scopes_at = self.clock()
         if "price:read" not in self.scopes and self.price is not None:

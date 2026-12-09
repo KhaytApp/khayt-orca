@@ -52,21 +52,26 @@ def _skipped(case) -> str:
 class KhaytLanServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Every cleanup is registered as soon as there is something to clean, so a
+        # setUpClass that fails part way leaks neither the scratch dir nor node.
         cls.tmp = tempfile.mkdtemp(prefix="khayt-orca-lan-")
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         os.makedirs(os.path.join(cls.tmp, "khayt"))
         cls.proc = subprocess.Popen(
             ["node", os.path.join(HERE, "khayt_desktop_server.js"), KHAYT_DIR, os.path.join(cls.tmp, "khayt")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        cls.addClassCleanup(cls._stop_server)
         first = json.loads(cls.proc.stdout.readline() or "{}")
         if "port" not in first:
-            cls.proc.kill()
             raise RuntimeError("Khayt's server did not start: %r" % first)
         cls.base = "http://127.0.0.1:%d" % first["port"]
         with open(VECTORS, encoding="utf-8") as f:
             cls.cases = json.load(f)["cases"]
 
         # Pairing, as the person does it: "Pair a slicer", the plugin asks, the numbers match.
-        assert cls.cmd(cmd="open").get("ok") is True
+        opened = cls.cmd(cmd="open")
+        if opened.get("ok") is not True:
+            raise RuntimeError("Khayt did not open pairing: %r" % opened)
         shown, got = [], {}
 
         def plugin():
@@ -75,7 +80,7 @@ class KhaytLanServer(unittest.TestCase):
                                                     sleep=lambda s: time.sleep(0.05))
             except Exception as e:  # reported below
                 got["error"] = e
-        t = threading.Thread(target=plugin)
+        t = threading.Thread(target=plugin, daemon=True)
         t.start()
         cls.approved = cls.cmd(cmd="approve")
         t.join(20)
@@ -88,7 +93,7 @@ class KhaytLanServer(unittest.TestCase):
         cls.controller.paired = got["paired"]
 
     @classmethod
-    def tearDownClass(cls):
+    def _stop_server(cls):
         try:
             cls.cmd(cmd="quit")
         except Exception:
@@ -99,8 +104,10 @@ class KhaytLanServer(unittest.TestCase):
             cls.proc.kill()
             cls.proc.wait(5)
         for pipe in (cls.proc.stdin, cls.proc.stdout):
-            pipe.close()
-        shutil.rmtree(cls.tmp, ignore_errors=True)
+            try:
+                pipe.close()
+            except OSError:
+                pass                            # node already gone: nothing to flush to
 
     @classmethod
     def cmd(cls, **c) -> dict:

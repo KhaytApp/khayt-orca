@@ -10,7 +10,9 @@
   this plugin calls (`/api/connectors/self`, `slices`, `queue`) switched on by
   default (the launch, Nov 30: Mac 4.0.0-beta.44, Windows/Linux 4.13.0). The
   release workflow refuses to build a release while either is None, so a
-  plugin can never be published that a shop's Khayt cannot talk to.
+  plugin can never be published that a shop's Khayt cannot talk to. The fourth
+  route, `/api/connectors/price`, prices only in a Khayt that ships prices (not
+  these versions); until then it answers "off" and the tab shows no price.
 - `PROTOCOL`: the connector protocol version (pairing v2, routes v1). A Mac that
   does not answer the routes is told apart at run time (`app.Controller`).
 """
