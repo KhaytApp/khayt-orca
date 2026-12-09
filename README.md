@@ -34,10 +34,11 @@ slicer.
 - **Shows the shop's queue**: each open job's number, stage and machine, and the name of a file
   you sent for it. Never a job title, customer or note: the Mac does not send them.
 - **Shows the shop's price for the plate you just exported, only if the shop allows it.** Prices
-  appear only if the shop turns on *Show prices in OrcaSlicer* on the Mac and grants this device.
-  The plugin only shows the figure the Mac sends, and never stores it. Cost and margin appear only
-  with the second grant, *Price and cost*. Choose a quantity and the Mac prices it again. If the
-  Mac can't be reached, the tab says so and shows no number.
+  appear only if the shop turns on *Show prices in OrcaSlicer* in Khayt and grants this device.
+  Khayt prices the plate with the shop's own rates; the plugin only shows the figure Khayt sends,
+  and never stores it. Cost and margin appear only with the second grant, *Price and cost*.
+  Choose a quantity and Khayt prices it again. If Khayt can't be reached, the tab says so and
+  shows no number. Prices need a Khayt release that has them switched on.
 
 Its key opens only the plugin's own routes on the Mac, never your book or customers. On your
 network, what you sliced and the price are encrypted, and every answer from the Mac is signed. The

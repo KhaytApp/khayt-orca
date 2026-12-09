@@ -244,6 +244,24 @@ class TabScript(unittest.TestCase):
         script = tab.HTML[tab.HTML.index("<script"):]
         self.assertNotRegex(script, r"\$\('check'\)\.(dir\b|setAttribute\(\s*'dir'|removeAttribute\(\s*'dir')")
 
+    def test_the_price_card_in_arabic_as_drawn(self):
+        # Figma 186:338 (AR): the stepper reads − 3 + as in English, and the figures are
+        # in the page's font. A monospace font has no Arabic letters, so «ر.س» and
+        # «فوق التكلفة» in one came out unjoined (headless Chrome, Dec 9 2026).
+        import html.parser
+
+        class Find(html.parser.HTMLParser):
+            stepper = None
+
+            def handle_starttag(self, tag, attrs):
+                if "stepper" in (dict(attrs).get("class") or "").split():
+                    Find.stepper = dict(attrs)
+        Find().feed(tab.HTML)
+        self.assertEqual((Find.stepper or {}).get("dir"), "ltr")
+        css = tab.HTML[:tab.HTML.index("</style>")]
+        self.assertRegex(css, r"\[dir=rtl\] \.num,\[dir=rtl\] \.stepper span\{font-family:inherit")
+        self.assertNotRegex(css, r"\.big\{[^}]*monospace", "the total is drawn in the page's font")
+
     def test_the_price_card(self):
         # Figma page 20 (186:237 … 186:371), approved: only the Mac's figures, formatted.
         js = tab.HTML.split("<script>")[1].split("</script>")[0]
@@ -254,7 +272,7 @@ class TabScript(unittest.TestCase):
         self.assertTrue(en["off"]["hidden"], "off: no block at all, not a blank")
         self.assertTrue(en["unpaired"])
         self.assertEqual(en["on"]["rows"], ["Price | SAR 124.50", "3 × SAR 41.50 · rounded"])
-        self.assertEqual(en["on"]["foot"], "Priced by the shop's Mac · some rates assumed")
+        self.assertEqual(en["on"]["foot"], "Priced by Khayt on the shop's computer · some rates assumed")
         self.assertEqual(en["on"]["qty"], "3")
         self.assertEqual(en["cost"]["rows"][2:], ["Cost | SAR 84.30", "Margin | 32.3% of price"])
         self.assertEqual(en["costAmount"]["rows"][3], "Margin | SAR 40.20 · 32.3% of price")
@@ -266,9 +284,14 @@ class TabScript(unittest.TestCase):
                                                  "التكلفة | 84.30 ر.س", "الهامش | 40.20 ر.س · 47.7% فوق التكلفة"],
                          "186:338 as drawn")
         self.assertEqual(en["one"]["rows"], ["Price | SAR 1,240.50"], "one piece, not rounded: no sub-line")
-        self.assertEqual(en["one"]["foot"], "Priced by the shop's Mac")
+        self.assertEqual(en["one"]["foot"], "Priced by Khayt on the shop's computer")
         self.assertEqual(en["asking"]["rows"], ["Pricing…"])
-        self.assertEqual(en["unreachable"]["rows"], ["Couldn't reach the Mac · no price shown | Retry"])
+        self.assertEqual(en["unreachable"]["rows"], ["Couldn't reach Khayt · no price shown | Retry"])
+        # Khayt for Windows/Linux prices too (#10): the card never names the Mac.
+        for lang in (en, ar):
+            for state in lang.values():
+                if isinstance(state, dict):
+                    self.assertNotIn("Mac", json.dumps(state, ensure_ascii=False))
         self.assertIsNone(en["unreachable"]["foot"])
         self.assertEqual(en["noMaterial"]["rows"], ["Add a PETG spool in Khayt to price this"])
         self.assertEqual(en["retry"], {"posted": [{"type": "price-retry"}], "rows": ["Pricing…"]})
@@ -277,9 +300,9 @@ class TabScript(unittest.TestCase):
                                           "after": [{"type": "qty", "qty": 5}]})
         self.assertIn("600", tab.HTML)
         self.assertEqual(ar["on"]["rows"], ["السعر | 124.50 ر.س", "3 × 41.50 ر.س · مقرَّب"])
-        self.assertEqual(ar["on"]["foot"], "سعّره Mac المتجر · بعض المعدّلات مفترضة")
+        self.assertEqual(ar["on"]["foot"], "سعّره خيط على حاسوب المتجر · بعض المعدّلات مفترضة")
         self.assertEqual(ar["cost"]["rows"][2:], ["التكلفة | 84.30 ر.س", "الهامش | 32.3% من السعر"])
-        self.assertEqual(ar["unreachable"]["rows"], ["تعذّر الوصول إلى الـMac · لا يُعرض سعر | إعادة المحاولة"])
+        self.assertEqual(ar["unreachable"]["rows"], ["تعذّر الوصول إلى خيط · لا يُعرض سعر | إعادة المحاولة"])
         for lang in (en, ar):
             self.assertFalse(any(c.isdigit() for r in lang["unreachable"]["rows"] for c in r),
                              "an unreachable Mac shows no number")

@@ -37,14 +37,16 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .stepper button{border:0;border-radius:0;padding:2px 10px;background:var(--bg)}
 .stepper span{min-width:34px;text-align:center;font-family:ui-monospace,Menlo,monospace;font-weight:500}
-.big{font:600 18px ui-monospace,Menlo,monospace} .num{font-family:ui-monospace,Menlo,monospace}
+.big{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums} .num{font-family:ui-monospace,Menlo,monospace}
+/* Arabic: a monospace font has no Arabic letters (they fall back unjoined); figures as drawn (186:338). */
+[dir=rtl] .num,[dir=rtl] .stepper span{font-family:inherit;font-variant-numeric:tabular-nums}
 .foot{font-size:11px;margin:0;padding:8px 14px;border-top:1px solid var(--line)}
 </style></head><body>
 <h1 data-w="brand"></h1><p class="sub" id="shop" data-w="tagline"></p><p class="sub warn" id="fresh" hidden></p>
 <p class="warn" id="problem" hidden></p>
 
 <div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" data-w="qtyLabel"></span>
-  <span class="stepper"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
+  <span class="stepper" dir="ltr"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
   <div id="priceBody"></div><p class="foot muted" id="priceFoot" hidden></p></div>
 
 <div class="card" id="pairCard" hidden><h2 data-w="pairTitle"></h2><div class="row" style="flex-wrap:wrap">
@@ -87,8 +89,8 @@ const WORDS = {
     // The price card (Figma page 20, 186:237 / 186:261 / 186:294).
     plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', marginL: 'Margin',
     money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
-    ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by the shop's Mac", assumed: 'some rates assumed',
-    unreachable: "Couldn't reach the Mac · no price shown", retry: 'Retry',
+    ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
+    unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
     unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
       'no-currency': "Set the shop's currency in Khayt to price this", 'bad-facts': "This plate can't be priced"}},
   ar: {brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
@@ -115,8 +117,8 @@ const WORDS = {
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
     plate: 'هذه اللوحة', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
     money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
-    ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره Mac المتجر', assumed: 'بعض المعدّلات مفترضة',
-    unreachable: 'تعذّر الوصول إلى الـMac · لا يُعرض سعر', retry: 'إعادة المحاولة',
+    ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب المتجر', assumed: 'بعض المعدّلات مفترضة',
+    unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
       'no-currency': 'حدّد عملة المتجر في خيط لتسعير هذه اللوحة', 'bad-facts': 'تعذّر تسعير هذه اللوحة'}},
 };
@@ -161,7 +163,7 @@ function drawPrice(v) {
   if (p.state !== 'on') return void ($('priceCard').hidden = true);
   row(body, [[W.priceL, 'grow'], [money(p.total, p.currency), 'big']]);
   const sub = [p.qty > 1 ? W.each(p.qty, money(p.unit, p.currency)) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step)) : W.rounded) : ''].filter(Boolean).join(' · ');
-  if (sub) row(body, [[sub, 'grow muted num']]);
+  if (sub) row(body, [[sub, 'grow muted']]);
   if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
   if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')
     + (p.margin.pctOnCost != null ? W.onCost(Number(p.margin.pctOnCost).toFixed(1)) : W.ofPrice(Number(p.margin.pct).toFixed(1))), 'num']]);
