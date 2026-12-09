@@ -51,7 +51,7 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
   <div class="grow muted" style="white-space:normal" data-w="pairHow"></div>
   <input id="addr" placeholder="192.0.2.20:8765" autocomplete="off"><button class="primary" id="pairBtn" data-w="pair"></button>
 </div><div class="row" id="checkRow" hidden><div class="grow"><span data-w="checkHow"></span>
-  <div class="check" id="check"></div></div></div></div>
+  <div class="check" id="check" dir="ltr"></div></div></div></div>
 
 <div class="card" id="queueCard" hidden><h2><span data-w="queue"></span> <span class="muted" id="inbox"></span></h2><div id="jobs"></div></div>
 <div class="card" id="machinesCard" hidden><h2 data-w="machines"></h2><div id="machines"></div></div>
@@ -62,19 +62,23 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 const $ = (id) => document.getElementById(id);
 const WORDS = {
   en: {brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
-    pairHow: 'In Khayt on the Mac, click Pair a slicer, then enter the address it shows.', pair: 'Pair',
-    checkHow: 'Check that the Mac shows the same number, then approve there:', queue: 'Shop queue',
+    pairHow: 'In Khayt, open Connected apps, turn on Accept files from slicers and click Pair a slicer, then enter the address it shows.', pair: 'Pair',
+    checkHow: 'Check that Khayt shows the same number, then approve there:', queue: 'Shop queue',
     machines: 'Machines', sent: 'Sent from this computer', refresh: 'Refresh', unpair: 'Unpair',
-    refreshing: 'Refreshing…', updated: (t) => 'updated ' + t, stale: (t) => "Couldn't reach the Mac · showing " + t,
+    refreshing: 'Refreshing…', updated: (t) => 'updated ' + t, stale: (t) => "Couldn't reach Khayt · showing " + t,
     why: {'wrong-kind': 'not a G-code file', 'too-large': "too large for the shop's inbox", 'inbox-full': "the shop's inbox is full",
-      'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "the Mac didn't answer; send it again",
+      'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "Khayt didn't answer; send it again",
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
     inInbox: (n) => '· ' + n + ' in the inbox', noJobs: 'No open jobs.', more: (n) => 'and ' + n + ' more',
-    problem: 'Khayt: ', pairing: 'Pairing: ', 'khayt-too-old': 'Update Khayt on the Mac: this version has no slicer routes.',
-    pair_permission: 'OrcaSlicer needs your OK to reach the Mac. Allow it, then click Pair again.',
-    pair_offline: 'The Mac did not answer. Check the address and that Khayt is open, then click Pair again.',
-    pair_address: 'Type the address the Mac shows, like 192.0.2.20:3219.',
+    problem: 'Khayt: ', pairing: 'Pairing: ', 'khayt-switched-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps.',
+    'khayt-too-old': 'This Khayt cannot take files from OrcaSlicer. Update Khayt on the computer, then try again.',
+    pair_permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Allow it, then click Pair again.',
+    pair_offline: 'Khayt did not answer. Check the address and that Khayt is open, then click Pair again.',
+    pair_address: 'Type the address Khayt shows, like 192.0.2.20:3219.',
+    // Keyed on the server's reason, never its English: each Khayt app names its own place for the switch.
+    'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
+    'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
     new: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
     // The Mac's own words (Khayt queue.* and mac.life_badge_*): tests/test_app.py holds them equal.
@@ -88,19 +92,22 @@ const WORDS = {
     unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
       'no-currency': "Set the shop's currency in Khayt to price this", 'bad-facts': "This plate can't be priced"}},
   ar: {brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
-    pairHow: 'في تطبيق خيط على الـMac اضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
-    checkHow: 'تأكد أن الـMac يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال المتجر',
+    pairHow: 'في تطبيق خيط افتح «التطبيقات المتصلة» وفعّل «قبول الملفات من برامج التقطيع» واضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
+    checkHow: 'تأكد أن خيط يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال المتجر',
     machines: 'الآلات', sent: 'المُرسَل من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
-    refreshing: 'جارٍ التحديث…', updated: (t) => 'حُدّث ' + t, stale: (t) => 'تعذّر الوصول إلى الـMac · المعروض من ' + t,
+    refreshing: 'جارٍ التحديث…', updated: (t) => 'حُدّث ' + t, stale: (t) => 'تعذّر الوصول إلى خيط · المعروض من ' + t,
     why: {'wrong-kind': 'ليس ملف G-code', 'too-large': 'أكبر مما يقبله صندوق المتجر', 'inbox-full': 'صندوق المتجر ممتلئ',
-      'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ الـMac، أرسله مرة أخرى',
+      'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ خيط، أرسله مرة أخرى',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
     inInbox: (n) => '· ' + n + ' في الصندوق', noJobs: 'لا توجد أعمال مفتوحة.', more: (n) => 'و' + n + ' غيرها',
-    problem: 'خيط: ', pairing: 'الإقران: ', 'khayt-too-old': 'حدّث تطبيق خيط على الـMac: هذا الإصدار لا يستقبل برامج التقطيع.',
-    pair_permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى الـMac. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
-    pair_offline: 'لم يردّ الـMac. تحقّق من العنوان ومن أن تطبيق خيط مفتوح، ثم اضغط «إقران» مرة أخرى.',
-    pair_address: 'اكتب العنوان الذي يعرضه الـMac، مثل 192.0.2.20:3219.',
+    problem: 'خيط: ', pairing: 'الإقران: ', 'khayt-switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة».',
+    'khayt-too-old': 'نسخة خيط هذه لا تستقبل ملفات OrcaSlicer. حدّث خيط على الحاسوب ثم حاول مرة أخرى.',
+    pair_permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
+    pair_offline: 'لم يردّ خيط. تحقّق من العنوان ومن أن تطبيق خيط مفتوح، ثم اضغط «إقران» مرة أخرى.',
+    pair_address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
+    'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
+    'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},

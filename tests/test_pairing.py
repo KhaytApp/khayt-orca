@@ -198,6 +198,22 @@ class PairOnLan(unittest.TestCase):
             self.run_pair(http)
         self.assertEqual(caught.exception.reason, "pairing-closed")
 
+    def test_connectors_off_is_its_own_reason(self):
+        # "Accept files from slicers" off: 403 connectors-off on pair-open too, the
+        # same body shape from both apps; the plugin keys on the reason alone.
+        def http(method, url, body=None, headers=None):
+            return 403, b'{"ok":false,"reason":"connectors-off","error":"On the computer, open Connected apps in Khayt (in the sidebar, under Production) and turn on Accept files from slicers"}'
+        with self.assertRaises(pairing.PairingError) as caught:
+            self.run_pair(http)
+        self.assertEqual(caught.exception.reason, "connectors-off")
+
+    def test_an_older_khayt_is_http_404(self):
+        def http(method, url, body=None, headers=None):
+            return 404, b'{"error":"Not found"}'
+        with self.assertRaises(pairing.PairingError) as caught:
+            self.run_pair(http)
+        self.assertEqual(caught.exception.reason, "http-404")
+
 
 if __name__ == "__main__":
     unittest.main()

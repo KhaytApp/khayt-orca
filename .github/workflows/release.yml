@@ -33,7 +33,8 @@ jobs:
           if ref.startswith("refs/tags/"):
               tag = ref.rsplit("/", 1)[1]
               assert tag == "v" + v, f"tag {tag} != v{v}"
-              assert compat.MIN_KHAYT_MAC, "MIN_KHAYT_MAC is not set: no Khayt release ships the routes yet"
+              assert compat.MIN_KHAYT_MAC, "MIN_KHAYT_MAC is not set: no Khayt for Mac release ships the routes yet"
+              assert compat.MIN_KHAYT_DESKTOP, "MIN_KHAYT_DESKTOP is not set: no Khayt for Windows/Linux release ships the routes yet"
           print("version", v)
           EOF
       - name: OrcaSlicer asks once (release gate)
@@ -57,7 +58,8 @@ jobs:
           python - "$a" "$sha_a" > out/khayt-orca.manifest.json <<'EOF'
           import json, os, sys
           from khayt_orca import compat
-          print(json.dumps(compat.manifest(sys.argv[2], os.path.basename(sys.argv[1])), indent=2))
+          print(json.dumps(compat.manifest(sys.argv[2], os.path.basename(sys.argv[1]),
+                                           os.path.getsize(sys.argv[1])), indent=2))
           EOF
           cat out/khayt-orca.manifest.json
       - name: The wheel holds the plugin and nothing else
