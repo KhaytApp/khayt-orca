@@ -345,6 +345,19 @@ class TabScript(unittest.TestCase):
             for key, word in words.items():
                 self.assertIn(key + ": '" + word + "'", block, lang + " " + key)
 
+    def test_every_english_word_has_an_arabic_one(self):
+        # Dec 10 Arabic run: new strings (the queue's "not yet a job", "about … each") must
+        # never fall back to nothing in Arabic. Same keys, nested, and the same kind (text or
+        # a function), so a word added in English alone fails here.
+        js = tab.HTML.split("<script>")[1].split("</script>")[0]
+        words = js[js.index("const WORDS = "):js.index("\n};\n", js.index("const WORDS = ")) + 3]
+        probe = words + """
+const shape = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, typeof o[k] === 'object' ? shape(o[k]) : typeof o[k]]));
+process.stdout.write(JSON.stringify({en: shape(WORDS.en), ar: shape(WORDS.ar)}));"""
+        got = json.loads(subprocess.run(["node", "-e", probe], capture_output=True, text=True,
+                                        encoding="utf-8", check=True).stdout)
+        self.assertEqual(got["ar"], got["en"])
+
     def test_arabic_never_spells_khayt_in_latin(self):
         # Turki's ruling (Nov 10): in Arabic the name is خيط; the Mac's button is «إقران برنامج تقطيع».
         ar = tab.HTML.split("ar: {")[1].split("\n  },")[0]
