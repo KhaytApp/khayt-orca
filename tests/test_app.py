@@ -280,6 +280,13 @@ class TabScript(unittest.TestCase):
         # Arabic figures come wrapped in LTR isolates (U+2066…U+2069): checked below,
         # stripped here so the words read as drawn.
         ar = json.loads(json.dumps(ar_raw).replace("\\u2066", "").replace("\\u2069", ""))
+        # Khayt #3224: "3 × SAR 58.33" under SAR 175.00 would be a sum that is off; the
+        # tab says "about … each" when Khayt says the unit is not exact.
+        self.assertEqual(en["notExact"]["rows"][:2], ["Price | SAR 175.00", "about SAR 58.33 each · rounded to 5.00"])
+        self.assertEqual(ar["notExact"]["rows"][1], "نحو 58.33 ر.س للقطعة · مقرَّب إلى 5.00")
+        # Every figure to the currency's own places (Khayt's places rule).
+        self.assertEqual(en["kwd"]["rows"][:2], ["Price | KWD 174.057", "3 × KWD 58.019"])
+        self.assertEqual(en["jpy"]["rows"][:2], ["Price | JPY 174", "3 × JPY 58"])
         self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الهامش | \u206640.20\u2069 ر.س · \u206647.7\u2069% فوق التكلفة")
         self.assertEqual(ar_raw["negative"]["rows"][3], "الهامش | \u2066-6.30\u2069 ر.س · \u2066-4.8\u2069% فوق التكلفة",
                          "a loss keeps its minus in front in Arabic")

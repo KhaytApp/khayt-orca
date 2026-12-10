@@ -170,6 +170,16 @@ class KhaytLanServer(unittest.TestCase):
         left = [(i + 1, _skipped(c)) for i, c in enumerate(self.cases) if _skipped(c)]
         self.assertLessEqual(len(left), 4, left)
 
+    def test_the_tab_formats_to_the_same_places_as_khayt(self):
+        # tab.py's MINOR_DIGITS is lib/currencies.js's, so a KWD price shows its fils.
+        import re
+        from khayt_orca import tab
+        with open(os.path.join(KHAYT_DIR, "lib", "currencies.js"), encoding="utf-8") as f:
+            theirs = re.search(r"const MINOR_DIGITS = (\{[^}]*\});", f.read()).group(1)
+        ours = re.search(r"const MINOR_DIGITS = (\{[^}]*\});", tab.HTML).group(1)
+        norm = lambda t: dict(re.findall(r"([A-Z]{3}): *(\d)", t))
+        self.assertEqual(norm(ours), norm(theirs))
+
     def test_losing_the_grant_takes_the_block_away(self):
         self.cmd(cmd="prices", on=True)
         self.cmd(cmd="grant", grant="cost")
@@ -213,6 +223,8 @@ class KhaytLanServer(unittest.TestCase):
         if grant == "cost":
             out["cost"] = {"unit": want["cost"]["unit"], "total": want["cost"]["total"]}
             out["margin"] = {k: want["margin"][k] for k in ("pct", "pctOnCost", "amount") if k in want["margin"]}
+        if want.get("unitExact") is False:
+            out["unitExact"] = False
         if want.get("rounded") is True and isinstance(want.get("round"), dict):
             out["round"] = {"step": want["round"]["step"]}
         return out

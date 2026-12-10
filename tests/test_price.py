@@ -387,6 +387,13 @@ class Read(unittest.TestCase):
         got = price.read({**PRICE_ONLY, "basis": "guessed"}, 3, ["price:read"])
         self.assertEqual(got["basis"], "assumed")
 
+    def test_only_a_false_unit_exact_is_kept(self):
+        # Khayt #3224: unitExact false makes the tab say "about … each"; true or absent
+        # (an older Khayt) leaves the "3 × …" line as it was, and nothing else gets in.
+        self.assertIs(price.read({**PRICE_ONLY, "unitExact": False}, 3, ["price:read"])["unitExact"], False)
+        for v in (True, None, 0, "false"):
+            self.assertNotIn("unitExact", price.read({**PRICE_ONLY, "unitExact": v}, 3, ["price:read"]))
+
 
 if __name__ == "__main__":
     unittest.main()

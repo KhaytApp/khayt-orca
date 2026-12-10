@@ -113,6 +113,10 @@ def read(answer, qty: int, scopes: Iterable[str], plate: Optional[dict] = None) 
            "rounded": answer.get("rounded") is True,
            # An unknown basis reads as "assumed": the footnote then says some rates are.
            "basis": answer.get("basis") if answer.get("basis") in BASIS else "assumed"}
+    # Khayt #3224: false when a price rounded to a step can't be split into equal units to
+    # the currency's places, so the tab says "about … each" instead of a sum that is off.
+    if answer.get("unitExact") is False:
+        out["unitExact"] = False
     if "cost:read" in set(scopes or ()):
         cost = answer.get("cost")
         if isinstance(cost, dict) and _number(cost.get("unit")) and _number(cost.get("total")):

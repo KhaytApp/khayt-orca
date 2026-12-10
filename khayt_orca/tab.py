@@ -88,7 +88,7 @@ const WORDS = {
     machine: {active: 'Ready', service: 'Under service', retired: 'Retired'},
     // The price card (Figma page 20, 186:237 / 186:261 / 186:294).
     plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', marginL: 'Margin',
-    money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
+    money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, about: (u) => 'about ' + u + ' each', rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
     ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
     unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
     unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
@@ -116,7 +116,7 @@ const WORDS = {
     machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
     plate: 'هذه اللوحة', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
-    money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
+    money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, about: (u) => 'نحو ' + u + ' للقطعة', rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
     ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب المتجر', assumed: 'بعض المعدّلات مفترضة',
     unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
@@ -135,12 +135,15 @@ function row(parent, cells) {
   }
   parent.appendChild(r);
 }
-// Formatting only (2 decimals, grouped, Western digits); every figure is the Mac's.
+// Formatting only (the currency's places, grouped, Western digits); every figure is the shop's.
 // In Arabic each figure is isolated left to right (U+2066…U+2069), so "-6.10" keeps its
 // minus in front instead of the bidi algorithm moving it to the end. textContent only.
 const ltr = (s) => W === WORDS.ar ? '\u2066' + s + '\u2069' : s;
-const amount = (n) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-const money = (n, cur) => W.money(amount(n), cur);
+// A currency's own places: the shop app's lib/currencies.js MINOR_DIGITS (tests hold them equal).
+const MINOR_DIGITS = {KWD: 3, BHD: 3, OMR: 3, TND: 3, IQD: 3, JOD: 3, JPY: 0, KRW: 0};
+const digitsOf = (cur) => Object.prototype.hasOwnProperty.call(MINOR_DIGITS, cur) ? MINOR_DIGITS[cur] : 2;
+const amount = (n, cur) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: digitsOf(cur), maximumFractionDigits: digitsOf(cur)}));
+const money = (n, cur) => W.money(amount(n, cur), cur);
 let qty = 1, qtyTimer = null;
 function pricing() {
   $('priceBody').replaceChildren(); $('priceFoot').hidden = true;
@@ -165,7 +168,7 @@ function drawPrice(v) {
   }
   if (p.state !== 'on') return void ($('priceCard').hidden = true);
   row(body, [[W.priceL, 'grow'], [money(p.total, p.currency), 'big']]);
-  const sub = [p.qty > 1 ? W.each(p.qty, money(p.unit, p.currency)) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step)) : W.rounded) : ''].filter(Boolean).join(' · ');
+  const sub = [p.qty > 1 ? (p.unitExact === false ? W.about(money(p.unit, p.currency)) : W.each(p.qty, money(p.unit, p.currency))) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded) : ''].filter(Boolean).join(' · ');
   if (sub) row(body, [[sub, 'grow muted']]);
   if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
   if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')

@@ -41,6 +41,10 @@ function run(lang) {
     // A loss: the minus stays in front of the figure in Arabic too.
     negative: card({ ...on, rounded: false, cost: { unit: 43.6, total: 130.8 }, margin: { pct: -5.06, pctOnCost: -4.82, amount: -6.3 } }),
     one: card({ ...on, qty: 1, unit: 1240.5, total: 1240.5, rounded: false, basis: 'measured' }),
+    // Khayt #3224: a step-rounded total that does not split into equal units, and the places rule.
+    notExact: card({ ...on, unit: 58.33, total: 175, unitExact: false, round: { step: 5 } }),
+    kwd: card({ ...on, currency: 'KWD', unit: 58.019, total: 174.057, rounded: false }),
+    jpy: card({ ...on, currency: 'JPY', unit: 58, total: 174, rounded: false }),
     asking: card({ state: 'asking', qty: 4 }),
     unreachable: card({ state: 'unreachable', qty: 3 }),
     noMaterial: card({ state: 'unpriced', reason: 'no-material', qty: 3, type: 'PETG' }),
