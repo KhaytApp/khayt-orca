@@ -22,8 +22,8 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
    address Khayt shows). OrcaSlicer asks once whether the plugin may reach that address:
    answer **Allow** (never *Full access*).
 5. Both screens show the same 6-digit number. Check it, then approve in Khayt.
-6. To send files, choose **Khayt: send to inbox** under Process ▸ Others ▸ *Slicing Pipeline
-   Plugin* (Advanced on), then export the G-code as usual.
+6. To send files: in Process ▸ Others (Advanced on), under *Slicing Pipeline Plugin*, click
+   **Add plugin** and pick **Khayt: send to inbox**. Then export the G-code as usual.
 
 The tab is in English or Arabic, following your computer's language (macOS: System Settings ▸
 General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language
