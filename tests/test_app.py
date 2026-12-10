@@ -222,6 +222,14 @@ class TabScript(unittest.TestCase):
         self.assertIn('id="fresh" hidden', tab.HTML.replace('class="sub warn" ', ''))
         self.assertTrue(got["en"]["stale"]["problemHidden"], "the amber line says it; not twice")
         self.assertEqual(got["en"]["check"], "418 207")
+        # Dec 10 real run: "· 1 in the inbox" over "No open jobs." read as a contradiction.
+        # Inbox files are not jobs yet; the two lines now say so.
+        self.assertEqual(got["en"]["emptyQueue"], {"inbox": "· 1 in the inbox, not yet a job",
+                                                   "jobs": ["No jobs in production yet."],
+                                                   "two": "· 2 in the inbox, not yet jobs"})
+        self.assertEqual(got["ar"]["emptyQueue"], {"inbox": "· في الصندوق 1، لم يصبح عملًا بعد",
+                                                   "jobs": ["لا أعمال قيد الإنتاج بعد."],
+                                                   "two": "· في الصندوق 2، لم تصبح أعمالًا بعد"})
         self.assertEqual(got["ar"]["check"], "418 207")
 
     def test_the_check_number_reads_left_to_right_in_arabic(self):

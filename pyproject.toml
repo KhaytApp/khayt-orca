@@ -8,6 +8,7 @@ version = "0.2.0"
 description = "Khayt for OrcaSlicer: send sliced plates to your Khayt shop's inbox"
 readme = "README.md"
 license = {text = "MIT"}
+authors = [{name = "Khayt"}]
 requires-python = ">=3.12"
 dependencies = ["cryptography>=42,<47"]
 

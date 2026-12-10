@@ -46,6 +46,11 @@ function run(lang) {
     noMaterial: card({ state: 'unpriced', reason: 'no-material', qty: 3, type: 'PETG' }),
     noCurrency: card({ state: 'unpriced', reason: 'no-currency', qty: 3 }),
   };
+  // An empty production queue with files still in the inbox (the Dec 10 real run).
+  handler({ type: 'view', view: { ...base, inboxWaiting: 1 } });
+  const emptyQueue = { inbox: els.inbox.textContent, jobs: text(els.jobs) };
+  handler({ type: 'view', view: { ...base, inboxWaiting: 2 } });
+  emptyQueue.two = els.inbox.textContent;
   card({ state: 'unreachable', qty: 3 }); posted.length = 0;
   els.priceBody.children[0].children[1].onclick();            // Retry
   price.retry = { posted: posted.slice(), rows: text(els.priceBody) };
@@ -68,6 +73,6 @@ function run(lang) {
   handler({ type: 'check', check: '418 207' });
   return { fresh, stale, chipClass: els.jobs.children[0].children[3].className, dir: ctx.document.documentElement.dir || 'ltr', first: firstPosted, tagline: wEls[0].textContent,
     sent: els.sent.children.map((r) => r.children.map((c) => c.textContent).join(' | ')),
-    price, jobs: els.jobs.children.map((r) => r.children.map((c) => c.textContent).join(' | ')), check: els.check.textContent };
+    price, emptyQueue, jobs: els.jobs.children.map((r) => r.children.map((c) => c.textContent).join(' | ')), check: els.check.textContent };
 }
 process.stdout.write(JSON.stringify({ en: run('en-GB'), ar: run('ar-SA') }));

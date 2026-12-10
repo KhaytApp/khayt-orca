@@ -14,9 +14,20 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
    Production) and turn on **Accept files from slicers**. Khayt starts its network server and
    shows this computer's address.
 2. Click **Pair a slicer…**.
-3. In OrcaSlicer, install the plugin, open the **Khayt** tab and pair with the computer
-   running Khayt (pick it, or type the address Khayt shows).
-4. Both screens show the same 6-digit number. Check it, then approve in Khayt.
+3. In OrcaSlicer, open **File ▸ Plugins**, install the plugin and turn it on (**Activate**).
+   OrcaSlicer asks once whether the plugin may create threads: answer **Yes**. It sends files
+   and asks Khayt in the background, so it can't run without them (answering No leaves it off,
+   and OrcaSlicer asks again next time you turn it on).
+4. Open the **Khayt** tab and pair with the computer running Khayt (pick it, or type the
+   address Khayt shows). OrcaSlicer asks once whether the plugin may reach that address:
+   answer **Allow** (never *Full access*).
+5. Both screens show the same 6-digit number. Check it, then approve in Khayt.
+6. To send files, choose **Khayt: send to inbox** under Process ▸ Others ▸ *Slicing Pipeline
+   Plugin* (Advanced on), then export the G-code as usual.
+
+The tab is in English or Arabic, following your computer's language (macOS: System Settings ▸
+General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language
+list has no Arabic, so the tab does not follow it.
 
 Turning **Accept files from slicers** off stops every slicer sending; turning it on again
 needs no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the

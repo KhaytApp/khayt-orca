@@ -149,3 +149,11 @@ class Compat(unittest.TestCase):
         self.assertNotIn("gh release edit", wf)
         self.assertIn("MIN_KHAYT_MAC", wf)
         self.assertIn("tests.test_orca_permissions", wf, "the permission budget gates a release")
+
+
+class WheelMetadata(unittest.TestCase):
+    def test_orca_shows_an_author(self):
+        # OrcaSlicer's Plugins dialog reads Author from the wheel's METADATA (2.5.3
+        # PluginFsUtils parse_metadata_rfc822); without it the row says "-" (Dec 10 run).
+        text = (pathlib.Path(__file__).parent.parent / "pyproject.toml").read_text()
+        self.assertRegex(text, r'(?m)^authors = \[\{name = "Khayt"\}\]$')
