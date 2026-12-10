@@ -168,7 +168,7 @@ class KhaytLanServer(unittest.TestCase):
 
     def test_cases_left_out_say_why(self):
         left = [(i + 1, _skipped(c)) for i, c in enumerate(self.cases) if _skipped(c)]
-        self.assertLessEqual(len(left), 4, left)
+        self.assertLessEqual(len(left), len(self.cases) // 4, left)   # most cases go through the route
 
     def test_the_tab_formats_to_the_same_places_as_khayt(self):
         # tab.py's MINOR_DIGITS is lib/currencies.js's, so a KWD price shows its fils.
