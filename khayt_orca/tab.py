@@ -2,6 +2,9 @@
 
 Everything shown arrives from the plugin as plain data (`Controller.view`) and is
 written with textContent, never as HTML: a file name typed by a person is text.
+
+The price card (Figma Qqxg4imtKVgC3TfNGcRGOk, page 20, frames 186:237…186:371)
+shows only figures the Mac sent; the page formats them and never computes one.
 """
 
 HTML = r"""<!doctype html>
@@ -28,9 +31,23 @@ button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--t1);width:220px}
 .check{font:600 28px ui-monospace,Menlo,monospace;letter-spacing:4px;margin:8px 0}
 [hidden]{display:none}
+/* The price card (page 20, P1–P3) */
+.phead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.phead b{font-size:13px;flex:1}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.stepper button{border:0;border-radius:0;padding:2px 10px;background:var(--bg)}
+.stepper span{min-width:34px;text-align:center;font-family:ui-monospace,Menlo,monospace;font-weight:500}
+.big{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums} .num{font-family:ui-monospace,Menlo,monospace}
+/* Arabic: a monospace font has no Arabic letters (they fall back unjoined); figures as drawn (186:338). */
+[dir=rtl] .num,[dir=rtl] .stepper span{font-family:inherit;font-variant-numeric:tabular-nums}
+.foot{font-size:11px;margin:0;padding:8px 14px;border-top:1px solid var(--line)}
 </style></head><body>
 <h1 data-w="brand"></h1><p class="sub" id="shop" data-w="tagline"></p><p class="sub warn" id="fresh" hidden></p>
 <p class="warn" id="problem" hidden></p>
+
+<div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" data-w="qtyLabel"></span>
+  <span class="stepper" dir="ltr"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
+  <div id="priceBody"></div><p class="foot muted" id="priceFoot" hidden></p></div>
 
 <div class="card" id="pairCard" hidden><h2 data-w="pairTitle"></h2><div class="row" style="flex-wrap:wrap">
   <div class="grow muted" style="white-space:normal" data-w="pairHow"></div>
@@ -55,7 +72,7 @@ const WORDS = {
       'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "Khayt didn't answer; send it again",
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
-    inInbox: (n) => '· ' + n + ' in the inbox', noJobs: 'No open jobs.', more: (n) => 'and ' + n + ' more',
+    inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.', more: (n) => 'and ' + n + ' more',
     problem: 'Khayt: ', pairing: 'Pairing: ', 'khayt-switched-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps.',
     'khayt-too-old': 'This Khayt cannot take files from OrcaSlicer. Update Khayt on the computer, then try again.',
     pair_permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Allow it, then click Pair again.',
@@ -68,7 +85,14 @@ const WORDS = {
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
     // The Mac's own words (Khayt queue.* and mac.life_badge_*): tests/test_app.py holds them equal.
     stage: {pending: 'Pending', printing: 'Printing', post: 'Post-Processing', qc: 'QC', on_hold: 'On Hold'},
-    machine: {active: 'Ready', service: 'Under service', retired: 'Retired'}},
+    machine: {active: 'Ready', service: 'Under service', retired: 'Retired'},
+    // The price card (Figma page 20, 186:237 / 186:261 / 186:294).
+    plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', marginL: 'Margin',
+    money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, about: (u) => 'about ' + u + ' each', rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
+    ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
+    unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
+    unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
+      'no-currency': "Set the shop's currency in Khayt to price this", 'bad-facts': "This plate can't be priced"}},
   ar: {brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
     pairHow: 'في تطبيق خيط افتح «التطبيقات المتصلة» وفعّل «قبول الملفات من برامج التقطيع» واضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
     checkHow: 'تأكد أن خيط يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال المتجر',
@@ -78,7 +102,7 @@ const WORDS = {
       'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ خيط، أرسله مرة أخرى',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
-    inInbox: (n) => '· ' + n + ' في الصندوق', noJobs: 'لا توجد أعمال مفتوحة.', more: (n) => 'و' + n + ' غيرها',
+    inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.', more: (n) => 'و' + n + ' غيرها',
     problem: 'خيط: ', pairing: 'الإقران: ', 'khayt-switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة».',
     'khayt-too-old': 'نسخة خيط هذه لا تستقبل ملفات OrcaSlicer. حدّث خيط على الحاسوب ثم حاول مرة أخرى.',
     pair_permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
@@ -89,7 +113,14 @@ const WORDS = {
     new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},
-    machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'}},
+    machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
+    // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
+    plate: 'هذه اللوحة', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
+    money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, about: (u) => 'نحو ' + u + ' للقطعة', rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
+    ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب المتجر', assumed: 'بعض المعدّلات مفترضة',
+    unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
+    unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
+      'no-currency': 'حدّد عملة المتجر في خيط لتسعير هذه اللوحة', 'bad-facts': 'تعذّر تسعير هذه اللوحة'}},
 };
 const W = (navigator.language || 'en').toLowerCase().startsWith('ar') ? WORDS.ar : WORDS.en;
 if (W === WORDS.ar) { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; }
@@ -104,7 +135,56 @@ function row(parent, cells) {
   }
   parent.appendChild(r);
 }
+// Formatting only (the currency's places, grouped, Western digits); every figure is the shop's.
+// In Arabic each figure is isolated left to right (U+2066…U+2069), so "-6.10" keeps its
+// minus in front instead of the bidi algorithm moving it to the end. textContent only.
+const ltr = (s) => W === WORDS.ar ? '\u2066' + s + '\u2069' : s;
+// A currency's own places: the shop app's lib/currencies.js MINOR_DIGITS (tests hold them equal).
+const MINOR_DIGITS = {KWD: 3, BHD: 3, OMR: 3, TND: 3, IQD: 3, JOD: 3, JPY: 0, KRW: 0};
+const digitsOf = (cur) => Object.prototype.hasOwnProperty.call(MINOR_DIGITS, cur) ? MINOR_DIGITS[cur] : 2;
+const amount = (n, cur) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: digitsOf(cur), maximumFractionDigits: digitsOf(cur)}));
+const money = (n, cur) => W.money(amount(n, cur), cur);
+let qty = 1, qtyTimer = null;
+function pricing() {
+  $('priceBody').replaceChildren(); $('priceFoot').hidden = true;
+  row($('priceBody'), [[W.pricing, 'grow muted']]);
+}
+function drawPrice(v) {
+  const p = v.paired ? v.price : null;
+  $('priceCard').hidden = !p;
+  if (!p || qtyTimer) return;          // a quantity being chosen: "Pricing…" until it is asked
+  qty = p.qty || 1; $('qty').textContent = String(qty);
+  $('qMinus').disabled = qty <= 1; $('qPlus').disabled = qty >= 999;
+  const body = $('priceBody'); body.replaceChildren(); $('priceFoot').hidden = true;
+  if (p.state === 'asking') return pricing();
+  if (p.state === 'unreachable') {
+    const retry = document.createElement('button'); retry.textContent = W.retry;
+    retry.onclick = () => { pricing(); orca.postMessage({type: 'price-retry'}); };
+    return row(body, [[W.unreachable, 'grow warn'], retry]);
+  }
+  if (p.state === 'unpriced') {
+    const say = W.unpriced[p.reason];
+    return row(body, [[typeof say === 'function' ? say(p.type) : (say || W.unpriced['bad-facts']), 'grow muted']]);
+  }
+  if (p.state !== 'on') return void ($('priceCard').hidden = true);
+  row(body, [[W.priceL, 'grow'], [money(p.total, p.currency), 'big']]);
+  const sub = [p.qty > 1 ? (p.unitExact === false ? W.about(money(p.unit, p.currency)) : W.each(p.qty, money(p.unit, p.currency))) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded) : ''].filter(Boolean).join(' · ');
+  if (sub) row(body, [[sub, 'grow muted']]);
+  if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
+  if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')
+    + (p.margin.pctOnCost != null ? W.onCost(ltr(Number(p.margin.pctOnCost).toFixed(1))) : W.ofPrice(ltr(Number(p.margin.pct).toFixed(1)))), 'num']]);
+  $('priceFoot').hidden = false;
+  $('priceFoot').textContent = W.priced + (p.basis === 'measured' ? '' : ' · ' + W.assumed);
+}
+// Clicks change the number at once; the Mac is asked 600 ms after the last one.
+function step(by) {
+  qty = Math.max(1, Math.min(999, qty + by)); $('qty').textContent = String(qty);
+  $('qMinus').disabled = qty <= 1; $('qPlus').disabled = qty >= 999;
+  pricing(); clearTimeout(qtyTimer);
+  qtyTimer = setTimeout(() => { qtyTimer = null; orca.postMessage({type: 'qty', qty}); }, 600);
+}
 function draw(v) {
+  drawPrice(v);
   $('pairCard').hidden = v.paired; $('actions').hidden = !v.paired;
   $('queueCard').hidden = !v.paired; $('machinesCard').hidden = !v.paired || !v.machines.length;
   $('sentCard').hidden = !v.sent.length;
@@ -145,6 +225,7 @@ orca.onMessage((m) => {
 $('pairBtn').onclick = () => { $('pairBtn').disabled = true; orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'}); };
 $('refresh').onclick = () => { $('refresh').disabled = true; $('refresh').textContent = W.refreshing; orca.postMessage({type: 'refresh'}); };
 $('unpair').onclick = () => orca.postMessage({type: 'unpair'});
+$('qMinus').onclick = () => step(-1); $('qPlus').onclick = () => step(1);
 document.addEventListener('visibilitychange', () => orca.postMessage({type: document.hidden ? 'hidden' : 'ready'}));
 orca.postMessage({type: 'ready'});
 </script></body></html>

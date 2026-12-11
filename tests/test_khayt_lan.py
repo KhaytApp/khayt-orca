@@ -1,0 +1,234 @@
+"""End to end against Khayt's own code: the plugin pairs with Khayt's Windows/Linux LAN
+server and the tab's price block is the figure Khayt's shared rule
+(lib/connector-price.js) gives, through POST /api/connectors/price. Nothing is computed
+here, so nothing here can agree with itself by mistake.
+
+Opt-in: KHAYT_DIR=<a Khayt checkout> (with node on PATH). tests/khayt_desktop_server.js
+starts the server on loopback with a sample shop from Khayt's
+test/fixtures/connector-price-vectors.json; every case there that the route can be
+given goes through the plugin's real client (pairing, signing, sealing) and
+app.Controller, as the price grant and as the cost grant.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+from khayt_orca import app, pairing, price, transport
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KHAYT_DIR = os.environ.get("KHAYT_DIR")
+VECTORS = os.path.join(KHAYT_DIR or "", "test", "fixtures", "connector-price-vectors.json")
+
+
+def _ready():
+    if not KHAYT_DIR:
+        return "set KHAYT_DIR to a Khayt checkout to run Khayt's own LAN server"
+    if not os.path.isfile(os.path.join(KHAYT_DIR, "lib", "lan-server.js")) or not os.path.isfile(VECTORS):
+        return "KHAYT_DIR has no lib/lan-server.js or connector-price-vectors.json"
+    if not shutil.which("node"):
+        return "node is not on PATH"
+    return None
+
+
+def _skipped(case) -> str:
+    """Why a vector case cannot go through the route, or ''."""
+    if not 1 <= case["facts"].get("qty", 1) <= 999:
+        return "the plugin never asks for this quantity (the stepper is 1-999)"
+    extra = set(case.get("ctx") or {}) - {"settings", "inventory", "printers"}
+    if extra:
+        # The route builds its own context from the book (lan-server.js priceContext);
+        # these keys are the rule's inputs, not the book's, and the reader tests cover them.
+        return "ctx sets %s, which the route takes from the book, not the request" % sorted(extra)
+    return ""
+
+
+@unittest.skipIf(_ready(), _ready() or "")
+class KhaytLanServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Every cleanup is registered as soon as there is something to clean, so a
+        # setUpClass that fails part way leaks neither the scratch dir nor node.
+        cls.tmp = tempfile.mkdtemp(prefix="khayt-orca-lan-")
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
+        os.makedirs(os.path.join(cls.tmp, "khayt"))
+        cls.proc = subprocess.Popen(
+            ["node", os.path.join(HERE, "khayt_desktop_server.js"), KHAYT_DIR, os.path.join(cls.tmp, "khayt")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        cls.addClassCleanup(cls._stop_server)
+        first = json.loads(cls.proc.stdout.readline() or "{}")
+        if "port" not in first:
+            raise RuntimeError("Khayt's server did not start: %r" % first)
+        cls.base = "http://127.0.0.1:%d" % first["port"]
+        with open(VECTORS, encoding="utf-8") as f:
+            cls.cases = json.load(f)["cases"]
+
+        # Pairing, as the person does it: "Pair a slicer", the plugin asks, the numbers match.
+        opened = cls.cmd(cmd="open")
+        if opened.get("ok") is not True:
+            raise RuntimeError("Khayt did not open pairing: %r" % opened)
+        shown, got = [], {}
+
+        def plugin():
+            try:
+                got["paired"] = pairing.pair_on_lan(cls.base, "Orca test", "2.5.1", shown.append,
+                                                    sleep=lambda s: time.sleep(0.05))
+            except Exception as e:  # reported below
+                got["error"] = e
+        t = threading.Thread(target=plugin, daemon=True)
+        t.start()
+        cls.approved = cls.cmd(cmd="approve")
+        t.join(20)
+        if "paired" not in got:
+            raise RuntimeError("pairing failed: %r" % got.get("error"))
+        cls.shown = shown
+        cls.root = os.path.join(cls.tmp, "plugin")
+        cls.controller = app.Controller(cls.root, shop_factory=transport.Shop)
+        cls.controller._save_paired(got["paired"])
+        cls.controller.paired = got["paired"]
+
+    @classmethod
+    def _stop_server(cls):
+        try:
+            cls.cmd(cmd="quit")
+        except Exception:
+            pass
+        try:
+            cls.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+            cls.proc.wait(5)
+        for pipe in (cls.proc.stdin, cls.proc.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass                            # node already gone: nothing to flush to
+
+    @classmethod
+    def cmd(cls, **c) -> dict:
+        cls.proc.stdin.write(json.dumps(c) + "\n")
+        cls.proc.stdin.flush()
+        return json.loads(cls.proc.stdout.readline())
+
+    def ask(self, facts) -> dict:
+        """The tab's block for these facts, through app.Controller as the tab asks."""
+        c = self.controller
+        with c._lock:
+            c._plate = price.facts(facts)
+        c.refresh_scopes()
+        return c.ask_price(facts.get("qty", 1))
+
+    def setUp(self):
+        self.cmd(cmd="shop", ctx={})
+        self.cmd(cmd="grant", grant=None)
+        self.cmd(cmd="prices", on=False)
+
+    # -- pairing ----------------------------------------------------------------
+
+    def test_the_plugin_shows_the_number_khayt_shows(self):
+        self.assertEqual(len(self.shown), 1)
+        self.assertEqual(self.shown[0], self.approved["check"])
+        self.assertTrue(self.approved["ok"])
+
+    # -- dark until the shop says so --------------------------------------------
+
+    def test_no_block_while_the_switch_or_the_grant_is_missing(self):
+        facts = self.cases[0]["facts"]
+        self.assertIsNone(self.ask(facts), "switch off, no grant")
+        self.cmd(cmd="grant", grant="price")
+        self.assertIsNone(self.ask(facts), "a grant, but the switch is off")
+        self.assertNotIn("price:read", self.controller.scopes)
+        self.cmd(cmd="grant", grant=None)
+        self.cmd(cmd="prices", on=True)
+        self.assertIsNone(self.ask(facts), "the switch on, but no grant for this device")
+        self.assertNotIn("price:read", self.controller.scopes)
+
+    # -- every vector the route can be given, both grants ------------------------
+
+    def test_every_case_reads_as_khayts_rule_priced_it(self):
+        self.cmd(cmd="prices", on=True)
+        ran = 0
+        for grant in ("price", "cost"):
+            self.assertTrue(self.cmd(cmd="grant", grant=grant).get("ok"), grant)
+            for i, case in enumerate(self.cases):
+                if _skipped(case):
+                    continue
+                with self.subTest(grant=grant, case=i + 1, why=case["why"][:60]):
+                    self.cmd(cmd="shop", ctx=case.get("ctx") or {})
+                    # Khayt's rule on the shop the server holds gives the vector's answer:
+                    self.assertEqual(self.cmd(cmd="rule", facts=case["facts"])["priced"], case["want"])
+                    self.assertEqual(self.ask(case["facts"]), self.expected(case["want"], case["facts"], grant))
+                    ran += 1
+        self.assertGreaterEqual(ran, 2 * 10, "most of the shared cases go through the route")
+
+    def test_cases_left_out_say_why(self):
+        left = [(i + 1, _skipped(c)) for i, c in enumerate(self.cases) if _skipped(c)]
+        self.assertLessEqual(len(left), len(self.cases) // 4, left)   # most cases go through the route
+
+    def test_the_tab_formats_to_the_same_places_as_khayt(self):
+        # tab.py's MINOR_DIGITS is lib/currencies.js's, so a KWD price shows its fils.
+        import re
+        from khayt_orca import tab
+        with open(os.path.join(KHAYT_DIR, "lib", "currencies.js"), encoding="utf-8") as f:
+            theirs = re.search(r"const MINOR_DIGITS = (\{[^}]*\});", f.read()).group(1)
+        ours = re.search(r"const MINOR_DIGITS = (\{[^}]*\});", tab.HTML).group(1)
+        norm = lambda t: dict(re.findall(r"([A-Z]{3}): *(\d)", t))
+        self.assertEqual(norm(ours), norm(theirs))
+
+    def test_losing_the_grant_takes_the_block_away(self):
+        self.cmd(cmd="prices", on=True)
+        self.cmd(cmd="grant", grant="cost")
+        facts = self.cases[0]["facts"]
+        self.assertEqual(self.ask(facts)["state"], "on")
+        self.cmd(cmd="grant", grant=None)
+        self.controller.refresh_scopes()
+        self.assertIsNone(self.controller.price)
+
+    def test_nothing_of_the_price_is_written_to_disk(self):
+        self.cmd(cmd="prices", on=True)
+        self.cmd(cmd="grant", grant="cost")
+        block = self.ask(self.cases[0]["facts"])
+        figures = {"%s" % block["total"], "%s" % block["cost"]["total"]}
+        for d, _, files in os.walk(self.root):
+            for name in files:
+                with open(os.path.join(d, name), "rb") as f:
+                    text = f.read().decode("utf-8", "replace")
+                for fig in figures:
+                    self.assertNotIn(fig, text, name)
+
+    # -- what the tab should get, from the vector's answer and the grant ----------
+
+    @staticmethod
+    def expected(want, facts, grant):
+        qty = facts.get("qty", 1)
+        if price.facts(facts) is None:
+            # Facts the plugin cannot read a plate from (0 g, 0 s, no filament): it
+            # never asks, so the tab has no block. Khayt would answer bad-facts.
+            return None
+        if "unpriced" in want:
+            if want["unpriced"] not in price.UNPRICED:
+                return None
+            out = {"state": "unpriced", "reason": want["unpriced"], "qty": qty}
+            if want["unpriced"] == "no-material" and price.first_type(price.facts(facts)):
+                out["type"] = price.first_type(price.facts(facts))
+            return out
+        out = {"state": "on", "qty": qty, "currency": want["currency"], "unit": want["unit"],
+               "total": want["total"], "rounded": want["rounded"] is True,
+               "basis": want["basis"] if want["basis"] in price.BASIS else "assumed"}
+        if grant == "cost":
+            out["cost"] = {"unit": want["cost"]["unit"], "total": want["cost"]["total"]}
+            out["margin"] = {k: want["margin"][k] for k in ("pct", "pctOnCost", "amount") if k in want["margin"]}
+        if want.get("unitExact") is False:
+            out["unitExact"] = False
+        if want.get("rounded") is True and isinstance(want.get("round"), dict):
+            out["round"] = {"step": want["round"]["step"]}
+        return out
+
+
+if __name__ == "__main__":
+    unittest.main()
