@@ -244,14 +244,20 @@ class TabScript(unittest.TestCase):
         self.assertIn('id="fresh" hidden', tab.HTML.replace('class="sub warn" ', ''))
         self.assertTrue(got["en"]["stale"]["problemHidden"], "the amber line says it; not twice")
         self.assertEqual(got["en"]["check"], "418 207")
-        # Dec 10 real run: "· 1 in the inbox" over "No open jobs." read as a contradiction.
-        # Inbox files are not jobs yet; the two lines now say so.
-        self.assertEqual(got["en"]["emptyQueue"], {"inbox": "· 1 in the inbox, not yet a job",
-                                                   "jobs": ["No jobs in production yet."],
-                                                   "two": "· 2 in the inbox, not yet jobs"})
-        self.assertEqual(got["ar"]["emptyQueue"], {"inbox": "· في الصندوق 1، لم يصبح عملًا بعد",
-                                                   "jobs": ["لا أعمال قيد الإنتاج بعد."],
-                                                   "two": "· في الصندوق 2، لم تصبح أعمالًا بعد"})
+        # Dec 10 and Dec 12 real runs: "N in the inbox" beside "no jobs" read as a contradiction.
+        # With no jobs, one line says both; with jobs, the count stays in the heading.
+        self.assertEqual(got["en"]["emptyQueue"], {
+            "inbox": "", "jobs": ["No jobs yet. One file is in the inbox, waiting for the shop to make it a job."],
+            "two": "", "twoJobs": ["No jobs yet. 2 files are in the inbox, waiting for the shop to make them jobs."],
+            "twelve": ["No jobs yet. 12 files are in the inbox, waiting for the shop to make them jobs."],
+            "none": ["", "No jobs in production yet."],
+            "withJobs": "· 2 in the inbox, not yet jobs"})
+        self.assertEqual(got["ar"]["emptyQueue"], {
+            "inbox": "", "jobs": ["لا أعمال بعد. في الصندوق ملف واحد ينتظر أن يجعله المتجر عملًا."],
+            "two": "", "twoJobs": ["لا أعمال بعد. في الصندوق ملفان ينتظران أن يجعلهما المتجر عملين."],
+            "twelve": ["لا أعمال بعد. في الصندوق 12 ملفًا تنتظر أن يجعلها المتجر أعمالًا."],
+            "none": ["", "لا أعمال قيد الإنتاج بعد."],
+            "withJobs": "· في الصندوق 2، لم تصبح أعمالًا بعد"})
         self.assertEqual(got["ar"]["check"], "418 207")
 
     def test_the_check_number_reads_left_to_right_in_arabic(self):
@@ -338,6 +344,10 @@ class TabScript(unittest.TestCase):
         # tab says "about … each" when Khayt says the unit is not exact.
         self.assertEqual(en["notExact"]["rows"][:2], ["Price | SAR 175.00", "about SAR 58.33 each · rounded to 5.00"])
         self.assertEqual(ar["notExact"]["rows"][1], "نحو 58.33 ر.س للقطعة · مقرَّب إلى 5.00")
+        # Dec 12 run: an older Khayt sends no unitExact; the tab still never shows a sum that is off.
+        self.assertEqual(en["oldKhayt"]["rows"][:2], ["Price | SAR 173.65", "about SAR 86.83 each"])
+        self.assertEqual(en["oldKhaytEven"]["rows"][:2], ["Price | SAR 173.66", "2 × SAR 86.83"])
+        self.assertEqual(en["oldKhaytKwd"]["rows"][:2], ["Price | KWD 0.300", "3 × KWD 0.100"], "no float noise")
         # Every figure to the currency's own places (Khayt's places rule).
         self.assertEqual(en["kwd"]["rows"][:2], ["Price | KWD 174.057", "3 × KWD 58.019"])
         self.assertEqual(en["jpy"]["rows"][:2], ["Price | JPY 174", "3 × JPY 58"])
@@ -414,7 +424,7 @@ process.stdout.write(JSON.stringify({en: shape(WORDS.en), ar: shape(WORDS.ar)}))
 
     def test_arabic_never_spells_khayt_in_latin(self):
         # Turki's ruling (Nov 10): in Arabic the name is خيط; the Mac's button is «إقران برنامج تقطيع».
-        ar = tab.HTML.split("ar: {")[1].split("\n  },")[0]
+        ar = tab.HTML.split("  ar: {")[1].split("\n};")[0]       # the Arabic words, to the end of WORDS
         self.assertNotIn("Khayt", ar)
         self.assertNotIn("اقتران", ar, "the Mac's word is إقران")
         self.assertIn("إقران برنامج تقطيع", ar)
