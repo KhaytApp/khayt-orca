@@ -133,7 +133,7 @@ class PairOnLan(unittest.TestCase):
     def run_pair(self, http):
         shown = []
         clock = iter(range(0, 1000, 2))
-        result = pairing.pair_on_lan("http://192.0.2.20:8765/", "Studio iMac", "0.1.0", shown.append,
+        result = pairing.pair_on_lan("http://192.0.2.20:3219/", "Studio iMac", "0.1.0", shown.append,
                                      http=http, sleep=lambda s: None, clock=lambda: next(clock))
         return result, shown
 
@@ -142,7 +142,7 @@ class PairOnLan(unittest.TestCase):
         paired, shown = self.run_pair(http)
         self.assertEqual(shown, [seen["check"]], "the plugin shows the Mac's number")
         self.assertEqual(paired.key, seen["key"], "both sides hold the same key")
-        self.assertEqual(paired.base, "http://192.0.2.20:8765")
+        self.assertEqual(paired.base, "http://192.0.2.20:3219")
         # No PIN is ever sent: no field, header or path names one. (Not a substring
         # search of the whole call: random base64 contains "pin" about 1 run in 12,
         # which failed CI on Dec 9 2026.)
@@ -189,7 +189,7 @@ class PairOnLan(unittest.TestCase):
         http, seen = self.mac(["approved"], tamper)
         shown = []
         with self.assertRaises(pairing.PairingError) as caught:
-            pairing.pair_on_lan("http://192.0.2.20:8765", "Studio iMac", "0.1.0", shown.append,
+            pairing.pair_on_lan("http://192.0.2.20:3219", "Studio iMac", "0.1.0", shown.append,
                                 http=http, sleep=lambda s: None, clock=lambda: 0)
         self.assertEqual(caught.exception.reason, "bad-answer")
         self.assertEqual(shown, [], "no number is shown for an answer that does not verify")
@@ -200,7 +200,7 @@ class PairOnLan(unittest.TestCase):
         http, seen = self.mac(["approved"], reveal_status=403)
         shown = []
         with self.assertRaises(pairing.PairingError) as caught:
-            pairing.pair_on_lan("http://192.0.2.20:8765", "Studio iMac", "0.1.0", shown.append,
+            pairing.pair_on_lan("http://192.0.2.20:3219", "Studio iMac", "0.1.0", shown.append,
                                 http=http, sleep=lambda s: None, clock=lambda: 0)
         self.assertEqual(caught.exception.reason, "bad-reveal")
         self.assertEqual(shown, [])

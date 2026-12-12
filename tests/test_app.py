@@ -13,7 +13,7 @@ import unittest
 from khayt_orca import app, pairing, tab
 from khayt_orca.transport import ShopError
 
-PAIRED = pairing.Paired(base="http://192.0.2.20:8765", device_id="dev_FakePluginDevice01",
+PAIRED = pairing.Paired(base="http://192.0.2.20:3219", device_id="dev_FakePluginDevice01",
                         key=pairing.b64(bytes(32)), mac_identity="")
 
 
@@ -427,6 +427,13 @@ process.stdout.write(JSON.stringify({en: shape(WORDS.en), ar: shape(WORDS.ar)}))
         got = json.loads(subprocess.run(["node", "-e", probe], capture_output=True, text=True,
                                         encoding="utf-8", check=True).stdout)
         self.assertEqual(got["ar"], got["en"])
+
+    def test_the_example_address_is_the_one_khayt_shows(self):
+        # Dec 12 run: the field's example said :8765, the hint :3219. Both Khayt apps listen on
+        # 3219 by default (desktop lib/lan-server.js, Mac LanServer.swift / OnlinePane.swift).
+        import re
+        ports = set(re.findall(r"192\.0\.2\.20:(\d+)", tab.HTML))
+        self.assertEqual(ports, {"3219"})
 
     def test_arabic_never_spells_khayt_in_latin(self):
         # Turki's ruling (Nov 10): in Arabic the name is خيط; the Mac's button is «إقران برنامج تقطيع».
