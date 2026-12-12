@@ -72,6 +72,7 @@ class Controller:
         self._plate: Optional[dict] = None
         self._price_seq = 0                     # an answer to an older question is dropped
         self._price_wanted = False
+        self._exported = False                  # a plate was exported since this pairing
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -162,6 +163,7 @@ class Controller:
         # and the worker asks the Mac (never this thread: it is Orca's export).
         with self._lock:
             self._plate = price.facts(item.get("capture"))
+            self._exported = True
             self.qty, self.price = 1, None
             self._price_seq += 1
             self._price_wanted = self._plate is not None
@@ -243,6 +245,7 @@ class Controller:
 
     def _forget_price(self) -> None:
         self._plate, self.price, self.scopes, self.qty = None, None, None, 1
+        self._exported = False
         self._price_seq += 1
         self._price_wanted = False
 
@@ -263,8 +266,11 @@ class Controller:
                 self.on_change()
             return self.scopes
         self._scope_fails = 0
+        before = self.scopes
         self.scopes = [s for s in got if isinstance(s, str)] if isinstance(got, list) else []
         self.scopes_at = self.clock()
+        if self.scopes != before and not self._exported:
+            self.on_change()                    # the "export to see its price" line comes or goes
         if "price:read" not in self.scopes and self.price is not None:
             with self._lock:
                 self.price = None
@@ -312,6 +318,13 @@ class Controller:
         self._set_price(seq, block)
         return block
 
+    def _before_export(self) -> Optional[dict]:
+        """Paired, allowed to see prices, nothing exported yet: the tab says how to get a price
+        (Orca gives a plugin the G-code only on export or send, never at Slice)."""
+        if self.paired and not self._exported and "price:read" in (self.scopes or ()):
+            return {"state": "export"}
+        return None
+
     def _set_price(self, seq: int, block: Optional[dict]) -> None:
         with self._lock:
             if seq != self._price_seq:
@@ -331,7 +344,9 @@ class Controller:
             while not self._stop.is_set():
                 if self._price_wanted:
                     self.ask_price()
-                elif self.price is not None and self.clock() - self.scopes_at >= SCOPES_EVERY:
+                # While a price is shown, or before the first export (to say how to get one).
+                elif ((self.price is not None or (self.paired and not self._exported))
+                      and self.clock() - self.scopes_at >= SCOPES_EVERY):
                     self.refresh_scopes()
                 self.deliver()
                 every = QUEUE_EVERY_VISIBLE if visible() else QUEUE_EVERY_HIDDEN
@@ -369,7 +384,7 @@ class Controller:
             # when a refresh fails (the last good queue stays on screen).
             "updatedAt": int(self.queue_at * 1000) if self.queue_at else None,
             # The price block (price.read allowlisted it), or None: no block at all.
-            "price": dict(self.price) if self.price else None,
+            "price": dict(self.price) if self.price else self._before_export(),
             # The tab's language choice: "auto", "en" or "ar".
             "lang": self.lang,
         }
