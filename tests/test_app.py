@@ -357,6 +357,12 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["negative"]["rows"][3], "Margin | SAR -6.30 · -4.8% on cost")
         self.assertNotIn("\u2066", json.dumps(en, ensure_ascii=False), "English needs no isolates")
         self.assertTrue(en["off"]["hidden"], "off: no block at all, not a blank")
+        # Before the first export (Figma page 20, P7): how to get a price; no figure, no stepper.
+        self.assertEqual({k: en["export"][k] for k in ("hidden", "rows", "foot", "stepper", "qtyLabel")},
+                         {"hidden": False, "rows": ["Export or send this plate's G-code to see its price."],
+                          "foot": None, "stepper": True, "qtyLabel": True})
+        self.assertEqual(ar["export"]["rows"], ["صدّر G-code هذه اللوحة أو أرسله لترى سعرها."])
+        self.assertFalse(en["afterExport"]["stepper"], "a price brings the stepper back")
         self.assertTrue(en["unpaired"])
         self.assertEqual(en["on"]["rows"], ["Price | SAR 124.50", "3 × SAR 41.50 · rounded"])
         self.assertEqual(en["on"]["foot"], "Priced by Khayt on the shop's computer · some rates assumed")

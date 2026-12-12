@@ -6,7 +6,7 @@ function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
     appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang'];
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel'];
   for (const id of ids) els[id] = mk(id);
   const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
   const wEls = Object.keys(wkeys).map((k) => ({ dataset: { w: k }, textContent: '' }));
@@ -33,6 +33,9 @@ function run(lang, saved) {
   const on = { state: 'on', qty: 3, currency: 'SAR', unit: 41.5, total: 124.5, rounded: true, basis: 'assumed' };
   const price = {
     off: card(null),
+    export: { ...card({ state: 'export' }), stepper: els.stepper.hidden, qtyLabel: els.qtyLabel.hidden },
+    afterExport: (() => { const c = card({ state: 'on', qty: 3, currency: 'SAR', unit: 41.5, total: 124.5, rounded: true, basis: 'assumed' });
+      return { ...c, stepper: els.stepper.hidden }; })(),
     unpaired: (() => { handler({ type: 'view', view: { ...base, paired: false, price: on } }); return els.priceCard.hidden; })(),
     on: card(on),
     cost: card({ ...on, cost: { unit: 28.1, total: 84.3 }, margin: { pct: 32.29 } }),
@@ -93,7 +96,7 @@ function choose() {
   const doc = {}; const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [], value: '',
     appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang'];
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel'];
   for (const id of ids) els[id] = mk(id);
   const wEls = ['language', 'tagline', 'queue'].map((k) => ({ dataset: { w: k }, textContent: '' }));
   let handler; const posted = [];

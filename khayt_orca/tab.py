@@ -34,7 +34,7 @@ button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--li
 button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--t1);width:220px}
 .check{font:600 28px ui-monospace,Menlo,monospace;letter-spacing:4px;margin:8px 0}
-[hidden]{display:none}
+[hidden]{display:none!important}  /* over .stepper's inline-flex too */
 /* The price card (page 20, P1–P3) */
 .phead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .phead b{font-size:13px;flex:1}
@@ -50,8 +50,8 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
   <label class="vh" for="lang" data-w="language"></label><select id="lang"></select></div>
 <p class="warn" id="problem" hidden></p>
 
-<div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" data-w="qtyLabel"></span>
-  <span class="stepper" dir="ltr"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
+<div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" id="qtyLabel" data-w="qtyLabel"></span>
+  <span class="stepper" id="stepper" dir="ltr"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
   <div id="priceBody"></div><p class="foot muted" id="priceFoot" hidden></p></div>
 
 <div class="card" id="pairCard" hidden><h2 data-w="pairTitle"></h2><div class="row" style="flex-wrap:wrap">
@@ -98,6 +98,9 @@ const WORDS = {
     money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, about: (u) => 'about ' + u + ' each', rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
     ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
     unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
+    // Orca hands a plugin the G-code only when it is exported or sent (psGCodePostProcess), so
+    // the price comes then, never at Slice (Figma page 20, P7 380:277 / 380:297).
+    export: "Export or send this plate's G-code to see its price.",
     unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
       'no-currency': "Set the shop's currency in Khayt to price this", 'bad-facts': "This plate can't be priced"}},
   ar: {language: 'اللغة', auto: 'تلقائي', self: 'العربية', brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
@@ -130,6 +133,7 @@ const WORDS = {
     money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, about: (u) => 'نحو ' + u + ' للقطعة', rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
     ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب المتجر', assumed: 'بعض المعدّلات مفترضة',
     unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
+    export: 'صدّر G-code هذه اللوحة أو أرسله لترى سعرها.',
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
       'no-currency': 'حدّد عملة المتجر في خيط لتسعير هذه اللوحة', 'bad-facts': 'تعذّر تسعير هذه اللوحة'}},
 };
@@ -188,6 +192,12 @@ function drawPrice(v) {
   const p = v.paired ? v.price : null;
   $('priceCard').hidden = !p;
   if (!p || qtyTimer) return;          // a quantity being chosen: "Pricing…" until it is asked
+  // Before the first export there is no plate to count: no stepper, just how to get a price.
+  $('stepper').hidden = $('qtyLabel').hidden = p.state === 'export';
+  if (p.state === 'export') {
+    $('priceFoot').hidden = true; $('priceBody').replaceChildren();
+    return row($('priceBody'), [[W.export, 'grow muted']]);
+  }
   qty = p.qty || 1; $('qty').textContent = String(qty);
   $('qMinus').disabled = qty <= 1; $('qPlus').disabled = qty >= 999;
   const body = $('priceBody'); body.replaceChildren(); $('priceFoot').hidden = true;

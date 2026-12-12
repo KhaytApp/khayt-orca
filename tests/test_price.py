@@ -147,6 +147,38 @@ class PriceTests(unittest.TestCase):
 
     # -- no block ----------------------------------------------------------------------
 
+    def test_before_the_first_export_the_tab_says_how_to_get_a_price(self):
+        # Dec 12 run: the card only came after Export. Orca hands a plugin the G-code only
+        # then (psGCodePostProcess), so before it the tab says so, with no figure and no ask.
+        self.assertIsNone(self.c.view()["price"], "scopes not known yet: nothing said")
+        changes = []
+        self.c.on_change = lambda: changes.append(1)
+        self.c.refresh_scopes()
+        self.assertEqual(self.c.view()["price"], {"state": "export"})
+        self.assertEqual(changes, [1], "the line appears without waiting for anything else")
+        self.assertEqual(StrictShop.asked, [])
+        self.export()
+        self.assertIsNone(self.c.view()["price"], "an export: the worker asks for the real price")
+        StrictShop.answers.append({"prices": "off"})
+        self.c.ask_price()
+        self.assertIsNone(self.c.view()["price"], "prices off after an export: no line comes back")
+
+    def test_no_export_line_without_price_read_or_pairing(self):
+        StrictShop.scopes = ["slices:send", "queue:read"]
+        self.c.refresh_scopes()
+        self.assertIsNone(self.c.view()["price"])
+        StrictShop.scopes = ["slices:send", "queue:read", "price:read"]
+        self.c.refresh_scopes()
+        self.c.forget_pairing(tell_the_mac=False)
+        self.assertIsNone(self.c.view()["price"])
+
+    def test_a_new_pairing_says_it_again(self):
+        self.c.refresh_scopes()
+        self.export()
+        self.c._forget_price()                  # what pair() and unpair do
+        self.c.refresh_scopes()
+        self.assertEqual(self.c.view()["price"], {"state": "export"})
+
     def test_without_price_read_there_is_no_block_and_no_ask(self):
         StrictShop.scopes = ["slices:send", "queue:read"]
         self.export()
