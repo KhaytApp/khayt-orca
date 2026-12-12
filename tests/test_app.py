@@ -63,6 +63,28 @@ class ControllerTests(unittest.TestCase):
         self.c.stop()
         self.tmp.cleanup()
 
+    def test_the_language_choice_is_kept_beside_the_pairing(self):
+        root = os.path.join(self.tmp.name, "store")
+        self.assertEqual(self.c.view()["lang"], "auto", "nothing saved: Auto")
+        self.assertTrue(self.c.set_lang("ar"))
+        self.assertEqual(self.c.view()["lang"], "ar")
+        self.assertEqual(app.read_lang(root), "ar")
+        self.assertEqual(app.Controller(root, shop_factory=FakeShop).lang, "ar", "kept across a restart")
+        self.assertIsNotNone(app.Controller(root, shop_factory=FakeShop).paired, "the pairing is untouched")
+        for bad in ("fr", None, 3, "<b>", ["ar"]):
+            self.assertFalse(self.c.set_lang(bad))
+        self.assertEqual(app.read_lang(root), "ar", "a bad choice changes nothing")
+        with open(os.path.join(root, app.SETTINGS_FILE), "w", encoding="utf-8") as f:
+            f.write('{"lang": "klingon"}')
+        self.assertEqual(app.read_lang(root), "auto")
+        with open(os.path.join(root, app.SETTINGS_FILE), "w", encoding="utf-8") as f:
+            f.write("[1, 2")
+        self.assertEqual(app.read_lang(root), "auto", "unreadable: Auto")
+        with open(os.path.join(root, app.SETTINGS_FILE), "w", encoding="utf-8") as f:
+            f.write("[]")
+        self.assertEqual(app.read_lang(root), "auto")
+        self.assertEqual(app.read_lang(os.path.join(self.tmp.name, "nowhere")), "auto")
+
     def test_the_view_carries_only_allowlisted_fields(self):
         FakeShop.queue_answer = ({
             "v": 1, "shop": {"name": "Sample Print Shop"}, "inbox": {"waiting": 2},
@@ -213,7 +235,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual(got["en"]["sent"][0], "c.gcode | Not sent · couldn't be sent")
         self.assertEqual(got["ar"]["sent"][1], "b.gcode | لم يُرسَل · ليس ملف G-code")
         self.assertEqual(got["ar"]["sent"][2], "a.gcode | أخذه المتجر")
-        self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in got.values() for r in lang["sent"]))
+        self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")
         self.assertEqual(got["ar"]["fresh"], "Sample Print Shop · حُدّث 11:02")
         self.assertEqual(got["en"]["stale"]["text"], "Couldn't reach Khayt · showing 11:02")
@@ -269,6 +291,38 @@ class TabScript(unittest.TestCase):
         css = tab.HTML[:tab.HTML.index("</style>")]
         self.assertRegex(css, r"\[dir=rtl\] \.num,\[dir=rtl\] \.stepper span\{font-family:inherit")
         self.assertNotRegex(css, r"\.big\{[^}]*monospace", "the total is drawn in the page's font")
+
+    def test_the_language_choice(self):
+        # Figma page 20, L1–L3: Auto / English / العربية in the header, each named in itself.
+        js = tab.HTML.split("<script>")[1].split("</script>")[0]
+        got = json.loads(subprocess.run(["node", str(pathlib.Path(__file__).parent / "tab_smoke.js")], input=js,
+                                        capture_output=True, text=True, encoding="utf-8", check=True,
+                                        env={**os.environ, "TZ": "UTC"}).stdout)
+        c = got["choose"]
+        self.assertEqual(c["auto"]["options"], ["auto=Auto · English@en", "en=English@en", "ar=العربية@ar"])
+        self.assertEqual((c["auto"]["dir"], c["auto"]["value"], c["auto"]["words"][0]), ("ltr", "auto", "Language"))
+        # Choosing Arabic: the whole tab at once, and the plugin is told.
+        self.assertEqual(c["chosen"]["posted"], [{"type": "lang", "lang": "ar"}])
+        self.assertEqual((c["chosen"]["dir"], c["chosen"]["lang"], c["chosen"]["value"]), ("rtl", "ar", "ar"))
+        self.assertEqual(c["chosen"]["words"], ["اللغة", "أرسل الملفات المقطّعة إلى صندوق متجرك.", "قائمة أعمال المتجر"])
+        self.assertEqual(c["chosen"]["chip"], "قيد الطباعة", "the queue redrawn in Arabic too")
+        self.assertEqual(c["chosen"]["options"][0], "auto=تلقائي · English@ar", "Auto says what it follows")
+        # A view sent before the plugin kept the choice does not flip it back.
+        self.assertEqual(c["oldView"]["dir"], "rtl")
+        self.assertEqual(c["kept"]["dir"], "rtl")
+        # A choice from the plugin (another window, a restart) is followed; an unknown one is Auto.
+        self.assertEqual((c["fromPlugin"]["dir"], c["fromPlugin"]["value"], c["fromPlugin"]["chip"]), ("ltr", "en", "Printing"))
+        self.assertEqual((c["unknown"]["dir"], c["unknown"]["value"]), ("ltr", "auto"))
+        # The page opens in the saved choice, whatever the system says.
+        self.assertEqual(got["savedAr"]["dir"], "rtl")
+        self.assertEqual(got["savedAr"]["jobs"][0], "J-1001 | Bracket_PLA.gcode | U1-01 | قيد الطباعة")
+        self.assertEqual(got["savedEn"]["dir"], "ltr")
+        self.assertEqual(got["savedEn"]["jobs"][0], "J-1001 | Bracket_PLA.gcode | U1-01 | Printing")
+
+    def test_the_page_opens_in_the_saved_language(self):
+        self.assertIn("const SAVED = 'ar';", tab.page("ar"))
+        self.assertIn("const SAVED = 'auto';", tab.page("</script><script>alert(1)"), "only a known choice reaches the page")
+        self.assertEqual(tab.page("auto"), tab.HTML)
 
     def test_the_price_card(self):
         # Figma page 20 (186:237 … 186:371), approved: only the Mac's figures, formatted.

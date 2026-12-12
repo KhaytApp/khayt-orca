@@ -10,13 +10,17 @@ shows only figures the Mac sent; the page formats them and never computes one.
 HTML = r"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-:root{--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#b26b00;
+:root{color-scheme:light dark;--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#b26b00;
   /* The Mac's status tokens (Figma Qqxg4imtKVgC3TfNGcRGOk, page 20) */
   --live:#1bb55c;--live-w:#e3f6ea;--pend:#5e6c84;--pend-w:#edf0f4;--hold:#8a6fd1;--wash:#eef4fc}
 @media (prefers-color-scheme:dark){:root{--bg:#16191c;--card:#1f2327;--line:#2c3136;--t1:#eef1f3;--t2:#9aa3ab;--brand:#4b8fe0;--warn:#e0a040;
   --live:#34d27a;--live-w:#0f3a27;--pend:#a9b8cf;--pend-w:#3a4658;--hold:#b49cff;--wash:#12345e}}
 body{margin:0;padding:16px;background:var(--bg);color:var(--t1);font:13px/1.45 -apple-system,system-ui,Segoe UI,sans-serif}
 h1{font-size:18px;margin:0 0 4px} .sub{color:var(--t2);margin:0 0 14px}
+/* The language choice (Figma page 20, L1–L3): a native select at the header's end. */
+.top{display:flex;align-items:flex-start;gap:12px} .top .grow{flex:1;min-width:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--t1);cursor:pointer}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:0 0 14px;overflow:hidden}
 .card h2{font-size:13px;margin:0;padding:10px 14px;border-bottom:1px solid var(--line)}
 .row{display:flex;gap:10px;padding:8px 14px;border-top:1px solid var(--line)} .row:first-of-type{border-top:0}
@@ -42,7 +46,8 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 [dir=rtl] .num,[dir=rtl] .stepper span{font-family:inherit;font-variant-numeric:tabular-nums}
 .foot{font-size:11px;margin:0;padding:8px 14px;border-top:1px solid var(--line)}
 </style></head><body>
-<h1 data-w="brand"></h1><p class="sub" id="shop" data-w="tagline"></p><p class="sub warn" id="fresh" hidden></p>
+<div class="top"><div class="grow"><h1 data-w="brand"></h1><p class="sub" id="shop" data-w="tagline"></p><p class="sub warn" id="fresh" hidden></p></div>
+  <label class="vh" for="lang" data-w="language"></label><select id="lang"></select></div>
 <p class="warn" id="problem" hidden></p>
 
 <div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" data-w="qtyLabel"></span>
@@ -63,7 +68,7 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 <script>
 const $ = (id) => document.getElementById(id);
 const WORDS = {
-  en: {brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
+  en: {language: 'Language', auto: 'Auto', self: 'English', brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
     pairHow: 'In Khayt, open Connected apps, turn on Accept files from slicers and click Pair a slicer, then enter the address it shows.', pair: 'Pair',
     checkHow: 'Check that Khayt shows the same number, then approve there:', queue: 'Shop queue',
     machines: 'Machines', sent: 'Sent from this computer', refresh: 'Refresh', unpair: 'Unpair',
@@ -93,7 +98,7 @@ const WORDS = {
     unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
     unpriced: {'no-material': (t) => t ? 'Add a ' + t + ' spool in Khayt to price this' : 'Add a spool of this material in Khayt to price this',
       'no-currency': "Set the shop's currency in Khayt to price this", 'bad-facts': "This plate can't be priced"}},
-  ar: {brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
+  ar: {language: 'اللغة', auto: 'تلقائي', self: 'العربية', brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق متجرك.', pairTitle: 'الإقران بمتجرك',
     pairHow: 'في تطبيق خيط افتح «التطبيقات المتصلة» وفعّل «قبول الملفات من برامج التقطيع» واضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
     checkHow: 'تأكد أن خيط يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال المتجر',
     machines: 'الآلات', sent: 'المُرسَل من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
@@ -122,9 +127,29 @@ const WORDS = {
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
       'no-currency': 'حدّد عملة المتجر في خيط لتسعير هذه اللوحة', 'bad-facts': 'تعذّر تسعير هذه اللوحة'}},
 };
-const W = (navigator.language || 'en').toLowerCase().startsWith('ar') ? WORDS.ar : WORDS.en;
-if (W === WORDS.ar) { document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; }
-for (const el of document.querySelectorAll('[data-w]')) el.textContent = W[el.dataset.w];
+// The tab's language: the person's choice in the header (kept by the plugin in Orca's data
+// folder), or Auto: the system's, as OrcaSlicer's own list has no Arabic (Figma page 20, L1–L3).
+// plugin.py writes the saved choice into SAVED before Orca loads the page, so it opens in it.
+const SAVED = 'auto';
+const system = () => (navigator.language || 'en').toLowerCase().startsWith('ar') ? 'ar' : 'en';
+let W = WORDS.en, choice = 'auto', wanted = null, lastView = null;
+const known = (c) => c === 'en' || c === 'ar' ? c : 'auto';
+const options = ['auto', 'en', 'ar'].map((value) => {
+  const o = document.createElement('option'); o.value = value; $('lang').appendChild(o); return o;
+});
+// Each language named in itself; Auto says, in the tab's language, which one it follows now.
+options[1].textContent = WORDS.en.self; options[1].lang = 'en';
+options[2].textContent = WORDS.ar.self; options[2].lang = 'ar';
+function speak(c) {
+  choice = known(c);
+  const lang = choice === 'auto' ? system() : choice;
+  W = WORDS[lang];
+  document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  for (const el of document.querySelectorAll('[data-w]')) el.textContent = W[el.dataset.w];
+  options[0].textContent = W.auto + ' · ' + WORDS[system()].self; options[0].lang = lang;
+  $('lang').value = choice;
+  if (lastView) draw(lastView);
+}
 
 function row(parent, cells) {
   const r = document.createElement('div'); r.className = 'row';
@@ -184,6 +209,9 @@ function step(by) {
   qtyTimer = setTimeout(() => { qtyTimer = null; orca.postMessage({type: 'qty', qty}); }, 600);
 }
 function draw(v) {
+  lastView = v;
+  // The plugin's saved choice, unless the person just chose another one that it has not saved yet.
+  if (wanted) { if (v.lang === wanted) wanted = null; } else if (v.lang && known(v.lang) !== choice) return speak(v.lang);
   drawPrice(v);
   $('pairCard').hidden = v.paired; $('actions').hidden = !v.paired;
   $('queueCard').hidden = !v.paired; $('machinesCard').hidden = !v.paired || !v.machines.length;
@@ -225,8 +253,19 @@ orca.onMessage((m) => {
 $('pairBtn').onclick = () => { $('pairBtn').disabled = true; orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'}); };
 $('refresh').onclick = () => { $('refresh').disabled = true; $('refresh').textContent = W.refreshing; orca.postMessage({type: 'refresh'}); };
 $('unpair').onclick = () => orca.postMessage({type: 'unpair'});
+$('lang').onchange = () => { wanted = $('lang').value; speak(wanted); orca.postMessage({type: 'lang', lang: wanted}); };
 $('qMinus').onclick = () => step(-1); $('qPlus').onclick = () => step(1);
+speak(SAVED);
 document.addEventListener('visibilitychange', () => orca.postMessage({type: document.hidden ? 'hidden' : 'ready'}));
 orca.postMessage({type: 'ready'});
 </script></body></html>
 """
+
+
+LANGUAGES = ("auto", "en", "ar")
+
+
+def page(lang: str = "auto") -> str:
+    """The page, opening in the saved language choice (an unknown one is Auto)."""
+    lang = lang if lang in LANGUAGES else "auto"
+    return HTML.replace("const SAVED = 'auto';", "const SAVED = '" + lang + "';", 1)

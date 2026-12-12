@@ -2,13 +2,13 @@
 const fs = require('fs');
 // The page's script, from tab.py (passed on stdin by tests/test_app.py).
 const src = fs.readFileSync(0, 'utf8');
-function run(lang) {
+function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
     appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot'];
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang'];
   for (const id of ids) els[id] = mk(id);
-  const wkeys = { tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
+  const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
   const wEls = Object.keys(wkeys).map((k) => ({ dataset: { w: k }, textContent: '' }));
   let handler; const posted = [];
   const ctx = {
@@ -20,7 +20,8 @@ function run(lang) {
   const timers = [];
   const fakeSetTimeout = (fn) => { timers.push(fn); return timers.length; };
   const fakeClearTimeout = (i) => { if (i) timers[i - 1] = null; };
-  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', src)(ctx.document, ctx.navigator, ctx.orca, fakeSetTimeout, fakeClearTimeout);
+  const page = saved ? src.replace("const SAVED = 'auto';", "const SAVED = '" + saved + "';") : src;
+  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', page)(ctx.document, ctx.navigator, ctx.orca, fakeSetTimeout, fakeClearTimeout);
   const firstPosted = posted[0];
   // The price card, one state at a time (sample figures only).
   const base = { paired: true, shop: 'Sample Print Shop', jobs: [], more: 0, machines: [], inboxWaiting: 0, sent: [], problem: null, updatedAt: null };
@@ -79,4 +80,29 @@ function run(lang) {
     sent: els.sent.children.map((r) => r.children.map((c) => c.textContent).join(' | ')),
     price, emptyQueue, jobs: els.jobs.children.map((r) => r.children.map((c) => c.textContent).join(' | ')), check: els.check.textContent };
 }
-process.stdout.write(JSON.stringify({ en: run('en-GB'), ar: run('ar-SA') }));
+// The language choice (Figma page 20, L1–L3), on a system in English.
+function choose() {
+  const doc = {}; const els = {};
+  const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [], value: '',
+    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang'];
+  for (const id of ids) els[id] = mk(id);
+  const wEls = ['language', 'tagline', 'queue'].map((k) => ({ dataset: { w: k }, textContent: '' }));
+  let handler; const posted = [];
+  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', src)(
+    { getElementById: (id) => els[id], createElement: () => mk('x'), querySelectorAll: () => wEls, documentElement: doc, addEventListener() {}, hidden: false },
+    { language: 'en-US' }, { onMessage: (cb) => { handler = cb; }, postMessage: (m) => posted.push(m) }, () => 0, () => {});
+  const view = (lang) => ({ paired: true, shop: 'Sample Print Shop', jobs: [{ number: 'J-1001', stage: 'printing', machine: 'U1-01', file: 'a.gcode' }],
+    more: 0, machines: [], inboxWaiting: 0, sent: [], problem: null, updatedAt: null, price: null, lang });
+  const snap = () => ({ dir: doc.dir, lang: doc.lang, value: els.lang.value, words: wEls.map((e) => e.textContent),
+    options: els.lang.children.map((o) => o.value + '=' + o.textContent + '@' + o.lang), chip: els.jobs.children[0] && els.jobs.children[0].children[3].textContent });
+  const out = {};
+  handler({ type: 'view', view: view('auto') }); out.auto = snap();
+  posted.length = 0; els.lang.value = 'ar'; els.lang.onchange(); out.chosen = { ...snap(), posted: posted.slice() };
+  handler({ type: 'view', view: view('auto') }); out.oldView = snap();   // an older view, sent before it was kept
+  handler({ type: 'view', view: view('ar') }); out.kept = snap();
+  handler({ type: 'view', view: view('en') }); out.fromPlugin = snap();
+  handler({ type: 'view', view: view('weird') }); out.unknown = snap();
+  return out;
+}
+process.stdout.write(JSON.stringify({ en: run('en-GB'), ar: run('ar-SA'), savedAr: run('en-GB', 'ar'), savedEn: run('ar-SA', 'en'), choose: choose() }));
