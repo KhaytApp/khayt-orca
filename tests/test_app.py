@@ -250,13 +250,13 @@ class TabScript(unittest.TestCase):
             "inbox": "", "jobs": ["No jobs yet. One file is in the inbox, waiting for the shop to make it a job."],
             "two": "", "twoJobs": ["No jobs yet. 2 files are in the inbox, waiting for the shop to make them jobs."],
             "twelve": ["No jobs yet. 12 files are in the inbox, waiting for the shop to make them jobs."],
-            "none": ["· 0 in the inbox, not yet jobs", "No jobs in production yet."],
+            "none": ["", "No jobs in production yet."],
             "withJobs": "· 2 in the inbox, not yet jobs"})
         self.assertEqual(got["ar"]["emptyQueue"], {
             "inbox": "", "jobs": ["لا أعمال بعد. في الصندوق ملف واحد ينتظر أن يجعله المتجر عملًا."],
             "two": "", "twoJobs": ["لا أعمال بعد. في الصندوق ملفان ينتظران أن يجعلهما المتجر عملين."],
             "twelve": ["لا أعمال بعد. في الصندوق 12 ملفًا تنتظر أن يجعلها المتجر أعمالًا."],
-            "none": ["· في الصندوق 0، لم تصبح أعمالًا بعد", "لا أعمال قيد الإنتاج بعد."],
+            "none": ["", "لا أعمال قيد الإنتاج بعد."],
             "withJobs": "· في الصندوق 2، لم تصبح أعمالًا بعد"})
         self.assertEqual(got["ar"]["check"], "418 207")
 

@@ -239,7 +239,8 @@ function draw(v) {
   $('refresh').disabled = false; $('refresh').textContent = W.refresh;
   // No jobs yet: one line says both (the Dec 12 run read "2 in the inbox" beside "no jobs" as a contradiction).
   const waiting = !v.jobs.length && v.inboxWaiting > 0;
-  $('inbox').textContent = v.inboxWaiting != null && !waiting ? W.inInbox(v.inboxWaiting) : '';
+  // And an empty inbox says nothing at all ("· 0 in the inbox" was noise).
+  $('inbox').textContent = v.inboxWaiting > 0 && !waiting ? W.inInbox(v.inboxWaiting) : '';
   $('jobs').replaceChildren(); $('machines').replaceChildren(); $('sent').replaceChildren();
   for (const j of v.jobs) {
     const chip = document.createElement('span'); chip.className = 'chip ' + (W.stage[j.stage] ? j.stage : '');
