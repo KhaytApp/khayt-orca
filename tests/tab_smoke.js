@@ -44,6 +44,10 @@ function run(lang, saved) {
     one: card({ ...on, qty: 1, unit: 1240.5, total: 1240.5, rounded: false, basis: 'measured' }),
     // Khayt #3224: a step-rounded total that does not split into equal units, and the places rule.
     notExact: card({ ...on, unit: 58.33, total: 175, unitExact: false, round: { step: 5 } }),
+    // The Dec 12 run: a Khayt older than #3224 sends no unitExact, and 2 × 86.83 is not 173.65.
+    oldKhayt: card({ ...on, qty: 2, unit: 86.83, total: 173.65, rounded: false }),
+    oldKhaytEven: card({ ...on, qty: 2, unit: 86.83, total: 173.66, rounded: false }),
+    oldKhaytKwd: card({ ...on, qty: 3, currency: 'KWD', unit: 0.1, total: 0.3, rounded: false }),
     kwd: card({ ...on, currency: 'KWD', unit: 58.019, total: 174.057, rounded: false }),
     jpy: card({ ...on, currency: 'JPY', unit: 58, total: 174, rounded: false }),
     asking: card({ state: 'asking', qty: 4 }),
@@ -55,7 +59,11 @@ function run(lang, saved) {
   handler({ type: 'view', view: { ...base, inboxWaiting: 1 } });
   const emptyQueue = { inbox: els.inbox.textContent, jobs: text(els.jobs) };
   handler({ type: 'view', view: { ...base, inboxWaiting: 2 } });
-  emptyQueue.two = els.inbox.textContent;
+  emptyQueue.two = els.inbox.textContent; emptyQueue.twoJobs = text(els.jobs);
+  handler({ type: 'view', view: { ...base, inboxWaiting: 12 } }); emptyQueue.twelve = text(els.jobs);
+  handler({ type: 'view', view: { ...base, inboxWaiting: 0 } }); emptyQueue.none = [els.inbox.textContent, ...text(els.jobs)];
+  handler({ type: 'view', view: { ...base, jobs: [{ number: 'J-1', stage: 'qc', machine: null, file: null }], inboxWaiting: 2 } });
+  emptyQueue.withJobs = els.inbox.textContent;
   card({ state: 'unreachable', qty: 3 }); posted.length = 0;
   els.priceBody.children[0].children[1].onclick();            // Retry
   price.retry = { posted: posted.slice(), rows: text(els.priceBody) };

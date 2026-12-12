@@ -77,7 +77,9 @@ const WORDS = {
       'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "Khayt didn't answer; send it again",
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
-    inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.', more: (n) => 'and ' + n + ' more',
+    inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.',
+    waiting: (n) => n === 1 ? 'No jobs yet. One file is in the inbox, waiting for the shop to make it a job.'
+      : 'No jobs yet. ' + n + ' files are in the inbox, waiting for the shop to make them jobs.', more: (n) => 'and ' + n + ' more',
     problem: 'Khayt: ', pairing: 'Pairing: ', 'khayt-switched-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps.',
     'khayt-too-old': 'This Khayt cannot take files from OrcaSlicer. Update Khayt on the computer, then try again.',
     pair_permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Allow it, then click Pair again.',
@@ -107,7 +109,11 @@ const WORDS = {
       'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ خيط، أرسله مرة أخرى',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
-    inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.', more: (n) => 'و' + n + ' غيرها',
+    inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.',
+    // Arabic counts: one, two (dual), 3–10 (plural), 11 and up (singular accusative).
+    waiting: (n) => 'لا أعمال بعد. ' + (n === 1 ? 'في الصندوق ملف واحد ينتظر أن يجعله المتجر عملًا.'
+      : n === 2 ? 'في الصندوق ملفان ينتظران أن يجعلهما المتجر عملين.'
+      : 'في الصندوق ' + n + (n <= 10 ? ' ملفات' : ' ملفًا') + ' تنتظر أن يجعلها المتجر أعمالًا.'), more: (n) => 'و' + n + ' غيرها',
     problem: 'خيط: ', pairing: 'الإقران: ', 'khayt-switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة».',
     'khayt-too-old': 'نسخة خيط هذه لا تستقبل ملفات OrcaSlicer. حدّث خيط على الحاسوب ثم حاول مرة أخرى.',
     pair_permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
@@ -169,6 +175,10 @@ const MINOR_DIGITS = {KWD: 3, BHD: 3, OMR: 3, TND: 3, IQD: 3, JOD: 3, JPY: 0, KR
 const digitsOf = (cur) => Object.prototype.hasOwnProperty.call(MINOR_DIGITS, cur) ? MINOR_DIGITS[cur] : 2;
 const amount = (n, cur) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: digitsOf(cur), maximumFractionDigits: digitsOf(cur)}));
 const money = (n, cur) => W.money(amount(n, cur), cur);
+// "3 × unit" only when it adds up to the total as shown. Khayt #3224 says so (unitExact); an older
+// Khayt does not, so the shown figures are compared here too (a check, never a figure shown).
+const minor = (n, cur) => Math.round(Number(n) * Math.pow(10, digitsOf(cur)));
+const addsUp = (p) => p.unitExact !== false && minor(p.unit, p.currency) * p.qty === minor(p.total, p.currency);
 let qty = 1, qtyTimer = null;
 function pricing() {
   $('priceBody').replaceChildren(); $('priceFoot').hidden = true;
@@ -193,7 +203,7 @@ function drawPrice(v) {
   }
   if (p.state !== 'on') return void ($('priceCard').hidden = true);
   row(body, [[W.priceL, 'grow'], [money(p.total, p.currency), 'big']]);
-  const sub = [p.qty > 1 ? (p.unitExact === false ? W.about(money(p.unit, p.currency)) : W.each(p.qty, money(p.unit, p.currency))) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded) : ''].filter(Boolean).join(' · ');
+  const sub = [p.qty > 1 ? (!addsUp(p) ? W.about(money(p.unit, p.currency)) : W.each(p.qty, money(p.unit, p.currency))) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded) : ''].filter(Boolean).join(' · ');
   if (sub) row(body, [[sub, 'grow muted']]);
   if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
   if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')
@@ -227,14 +237,16 @@ function draw(v) {
   $('fresh').textContent = stale ? W.stale(at) : '';
   $('problem').hidden = !v.problem || stale; $('problem').textContent = v.problem ? (W[v.problem] || W.problem + v.problem) : '';
   $('refresh').disabled = false; $('refresh').textContent = W.refresh;
-  $('inbox').textContent = v.inboxWaiting != null ? W.inInbox(v.inboxWaiting) : '';
+  // No jobs yet: one line says both (the Dec 12 run read "2 in the inbox" beside "no jobs" as a contradiction).
+  const waiting = !v.jobs.length && v.inboxWaiting > 0;
+  $('inbox').textContent = v.inboxWaiting != null && !waiting ? W.inInbox(v.inboxWaiting) : '';
   $('jobs').replaceChildren(); $('machines').replaceChildren(); $('sent').replaceChildren();
   for (const j of v.jobs) {
     const chip = document.createElement('span'); chip.className = 'chip ' + (W.stage[j.stage] ? j.stage : '');
     chip.textContent = W.stage[j.stage] || j.stage;
     row($('jobs'), [[j.number, 'mono'], [j.file || '—', 'grow muted'], [j.machine || '—', 'muted'], chip]);
   }
-  if (!v.jobs.length) row($('jobs'), [[W.noJobs, 'muted grow']]);
+  if (!v.jobs.length) row($('jobs'), [[waiting ? W.waiting(v.inboxWaiting) : W.noJobs, 'muted grow']]);
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
   for (const s of v.sent.slice().reverse()) {
