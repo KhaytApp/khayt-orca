@@ -145,7 +145,7 @@ class Answer:
 
 
 class Shop:
-    """One paired Mac: `base` like "http://192.0.2.20:8765", `paired` from `pairing.pair_on_lan`."""
+    """One paired Mac: `base` like "http://192.0.2.20:3219", `paired` from `pairing.pair_on_lan`."""
 
     def __init__(self, base: str, paired: "pairing.Paired", timeout: float = TIMEOUT):
         u = urllib.parse.urlsplit(base)

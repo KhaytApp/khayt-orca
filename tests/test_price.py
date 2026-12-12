@@ -15,7 +15,7 @@ import unittest
 from khayt_orca import app, pairing, price
 from khayt_orca.transport import ShopError
 
-PAIRED = pairing.Paired(base="http://192.0.2.20:8765", device_id="dev_FakePluginDevice01",
+PAIRED = pairing.Paired(base="http://192.0.2.20:3219", device_id="dev_FakePluginDevice01",
                         key=pairing.b64(bytes(32)), mac_identity="")
 
 # Sample figures only (never the shop's real book).
