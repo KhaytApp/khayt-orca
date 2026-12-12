@@ -258,6 +258,10 @@ def work():
         c.refresh_sent()
         c.view()
     assert (c.view()["price"] or {}).get("state") == "on", c.view()["price"]   # the price path really ran
+    # The tab's language choice (plugin.py does this on the main thread; a thread is stricter).
+    for lang in ("ar", "en", "auto"):
+        assert c.set_lang(lang), lang
+        assert app.read_lang(root) == lang, lang
     c.forget_pairing(tell_the_mac=False)
 
 

@@ -21,6 +21,8 @@ from .outbox import Outbox
 
 PAIRED_FILE = "pairing.json"     # never "secret"/"cert"/"conf": Orca's audit hook refuses those
 STATE_FILE = "state.json"
+SETTINGS_FILE = "settings.json"  # the tab's language choice; never the pairing
+LANGUAGES = ("auto", "en", "ar")
 QUEUE_EVERY_VISIBLE = 15
 QUEUE_EVERY_HIDDEN = 60
 SLICE_CHECK_EVERY = 60
@@ -31,6 +33,16 @@ SCOPES_EVERY = 60
 SCOPE_FAILS_DROP = 3
 # What the shop did with a file once it was in the inbox. Settled ones are not asked about again.
 SETTLED = ("left-inbox", "expired", "gone")
+
+
+def read_lang(root: str) -> str:
+    """The tab's saved language choice; Auto when there is none or it cannot be read."""
+    try:
+        with open(os.path.join(root, SETTINGS_FILE), encoding="utf-8") as f:
+            lang = json.load(f).get("lang")
+    except (OSError, ValueError, AttributeError):
+        return "auto"
+    return lang if lang in LANGUAGES else "auto"
 
 
 class Controller:
@@ -45,6 +57,7 @@ class Controller:
         os.makedirs(root, exist_ok=True)
         self.outbox = Outbox(os.path.join(root, "outbox"), clock=clock)
         self.paired: Optional[pairing.Paired] = self._load_paired()
+        self.lang = read_lang(root)
         self.queue: Optional[dict] = None
         self.etag: Optional[str] = None
         self.problem: Optional[str] = None
@@ -118,6 +131,26 @@ class Controller:
         if not self.paired:
             raise transport.ShopError(0, "not-paired")
         return self.shop_factory(self.paired.base, self.paired)
+
+    # -- the tab's language -----------------------------------------------------------
+
+    def set_lang(self, lang) -> bool:
+        """Keep the tab's language choice (Auto, English or Arabic) beside the pairing,
+        inside Orca's data folder: Orca asks nothing there. False: not a choice, or not saved
+        (the tab keeps showing it until OrcaSlicer quits)."""
+        if lang not in LANGUAGES:
+            return False
+        self.lang = lang
+        path = os.path.join(self.root, SETTINGS_FILE)
+        tmp = path + ".tmp"
+        try:
+            # By path, never a bare file descriptor (Orca asks about those).
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"lang": lang}, f)
+            os.replace(tmp, path)
+        except OSError:
+            return False
+        return True
 
     # -- sending ----------------------------------------------------------------
 
@@ -337,4 +370,6 @@ class Controller:
             "updatedAt": int(self.queue_at * 1000) if self.queue_at else None,
             # The price block (price.read allowlisted it), or None: no block at all.
             "price": dict(self.price) if self.price else None,
+            # The tab's language choice: "auto", "en" or "ar".
+            "lang": self.lang,
         }

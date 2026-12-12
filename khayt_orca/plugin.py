@@ -94,7 +94,8 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         return "Khayt"
 
     def get_ui(self):
-        return tab.HTML
+        # Opens in the saved language choice (read here, without starting the worker).
+        return tab.page(app.read_lang(storage_root()))
 
     def _push(self):
         self.post_message({"type": "view", "view": controller().view()})
@@ -147,6 +148,10 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             threading.Thread(target=c.ask_price, args=(data.get("qty"),), daemon=True).start()
         elif kind == "price-retry":
             threading.Thread(target=c.ask_price, daemon=True).start()
+        elif kind == "lang":
+            # Main thread, a small file in Orca's data folder: no question, no thread.
+            c.set_lang(data.get("lang"))
+            self._push()
         elif kind == "unpair":
             threading.Thread(target=c.forget_pairing, daemon=True).start()
 
