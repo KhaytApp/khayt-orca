@@ -164,6 +164,7 @@ class Controller:
         with self._lock:
             self._plate = price.facts(item.get("capture"))
             self._exported = True
+            self.scopes_at = 0.0                # a new plate: check the grant afresh, not up to a minute late
             self.qty, self.price = 1, None
             self._price_seq += 1
             self._price_wanted = self._plate is not None
@@ -249,9 +250,11 @@ class Controller:
         self._price_seq += 1
         self._price_wanted = False
 
-    def refresh_scopes(self) -> Optional[list]:
+    def refresh_scopes(self, reask: bool = True) -> Optional[list]:
         """What this device may do now (`price:read`, `cost:read`), from the Mac.
-        Losing `price:read` takes the block away at once."""
+        Losing `price:read` takes the block away at once. A change while an exported
+        plate is held asks its price again (`reask`), so a grant of cost, or of the price
+        back after None, shows without a new export (GUI check of 0.2.1, Dec 17)."""
         if not self.paired:
             return None
         try:
@@ -276,7 +279,17 @@ class Controller:
                 self.price = None
                 self._price_seq += 1
             self.on_change()
+        elif (reask and before is not None and self.scopes != before and self._exported
+              and self._plate and "price:read" in self.scopes):
+            self._price_wanted = True           # the worker asks (never the caller's thread)
+            self._wake.set()
         return self.scopes
+
+    def refresh_now(self) -> None:
+        """The tab's Refresh: the queue, and what this device may see now, at once
+        (not at the next minute's check)."""
+        self.refresh_queue()
+        self.refresh_scopes()
 
     def ask_price(self, qty=None) -> Optional[dict]:
         """Ask the Mac for the last plate's price (blocking: a thread or the worker).
@@ -294,7 +307,7 @@ class Controller:
             self._set_price(seq, None)
             return None
         if self.scopes is None or self.clock() - self.scopes_at >= SCOPES_EVERY:
-            self.refresh_scopes()
+            self.refresh_scopes(reask=False)    # this IS the ask
         scopes = list(self.scopes or ())
         if "price:read" not in scopes:
             self._set_price(seq, None)
@@ -366,6 +379,23 @@ class Controller:
 
     # -- what the tab shows -------------------------------------------------------
 
+    @staticmethod
+    def _mark_same(sent: list, items: list) -> None:
+        """The same bytes exported again: Khayt keeps one inbox file (it dedupes on the
+        SHA-256), so the later row says "Same file as …" instead of a second "In the inbox".
+        Only while the earlier one is still waiting in the inbox: once the shop has taken
+        it, the same bytes again are a new inbox file."""
+        waiting = {}
+        for row, item in zip(sent, items):
+            sha = ((item.get("capture") or {}).get("file") or {}).get("sha256")
+            if not sha or item["state"] == "failed":
+                continue
+            first = waiting.get(sha)
+            if first is not None and first["state"] != "failed" and first.get("shop") not in SETTLED:
+                row["sameAs"] = first["file"]
+            elif row.get("shop") not in SETTLED:
+                waiting[sha] = row
+
     def view(self) -> dict:
         """Everything the tab draws, as plain data. Only allowlisted keys pass."""
         q = self.queue or {}
@@ -374,6 +404,7 @@ class Controller:
         machines = [{k: m.get(k) for k in ("name", "state")} for m in q.get("machines", []) if isinstance(m, dict)]
         sent = [{"file": i["file"], "state": i["state"], "reason": i.get("reason"), "shop": i.get("macState")}
                 for i in self.outbox.items()[-20:]]
+        self._mark_same(sent, self.outbox.items()[-20:])
         return {
             "paired": bool(self.paired),
             "shop": (q.get("shop") or {}).get("name") if isinstance(q.get("shop"), dict) else None,

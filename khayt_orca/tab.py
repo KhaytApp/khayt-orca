@@ -89,6 +89,7 @@ const WORDS = {
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
     new: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
+    sameAs: (f) => 'Same file as ' + f + ', already in the inbox',
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
     // The Mac's own words (Khayt queue.* and mac.life_badge_*): tests/test_app.py holds them equal.
     stage: {pending: 'Pending', printing: 'Printing', post: 'Post-Processing', qc: 'QC', on_hold: 'On Hold'},
@@ -125,6 +126,7 @@ const WORDS = {
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
+    sameAs: (f) => 'مطابق لـ ' + ltr(f) + '، وهو في الصندوق بالفعل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},
     machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
@@ -261,7 +263,8 @@ function draw(v) {
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
   for (const s of v.sent.slice().reverse()) {
-    const said = s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
+    const said = s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
+      : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
     const failed = s.state === 'failed';
     const why = failed ? (W.why[s.reason] || W.why.other) : '';
     row($('sent'), [[s.file, 'grow mono'], [failed ? said + ' · ' + why : said, failed ? 'warn' : 'muted']]);

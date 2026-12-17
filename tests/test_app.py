@@ -132,6 +132,26 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.c.refresh_sent(), 0, "settled: never asked again")
         self.assertEqual([c for c in FakeShop.calls if c.startswith("state")], ["state " + "S" * 16] * 2)
 
+    def test_the_same_bytes_twice_say_same_file_while_the_first_waits(self):
+        # GUI check of 0.2.1 (Dec 17): two byte-identical exports, one inbox file in Khayt
+        # (it dedupes on the SHA-256), yet the tab said "In the Khayt inbox" twice.
+        clock = [1_800_000_000.0]
+        self.c.clock = lambda: clock[0]
+        self.c.outbox.clock = self.c.clock
+        for name in ("Benchy_en.gcode", "Benchy_cost.gcode", "Other.gcode"):
+            p = os.path.join(self.tmp.name, name)
+            pathlib.Path(p).write_text("G28\n" if name != "Other.gcode" else "G28\nG1 X1\n", encoding="utf-8")
+            self.c.send(p)
+            clock[0] += 1
+        self.c.deliver()
+        sent = self.c.view()["sent"]
+        self.assertNotIn("sameAs", sent[0])
+        self.assertEqual(sent[1]["sameAs"], "Benchy_en.gcode")
+        self.assertNotIn("sameAs", sent[2], "other bytes")
+        # Once the shop took the first, the same bytes again are a new inbox file.
+        self.c.outbox.mark(self.c.outbox.items()[0]["id"], macState="left-inbox")
+        self.assertNotIn("sameAs", self.c.view()["sent"][1])
+
     def test_a_slice_the_mac_forgot_is_gone_not_an_error(self):
         p = os.path.join(self.tmp.name, "Bracket_PLA.gcode")
         pathlib.Path(p).write_text("G28\n", encoding="utf-8")
@@ -235,6 +255,9 @@ class TabScript(unittest.TestCase):
         self.assertEqual(got["en"]["sent"][0], "c.gcode | Not sent · couldn't be sent")
         self.assertEqual(got["ar"]["sent"][1], "b.gcode | لم يُرسَل · ليس ملف G-code")
         self.assertEqual(got["ar"]["sent"][2], "a.gcode | أخذه المتجر")
+        # The same bytes exported twice: Khayt keeps one inbox file, the row says so (Dec 17).
+        self.assertEqual(got["en"]["sent"][3], "z.gcode | Same file as a.gcode, already in the inbox")
+        self.assertEqual(got["ar"]["sent"][3], "z.gcode | مطابق لـ \u2066a.gcode\u2069، وهو في الصندوق بالفعل")
         self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")
         self.assertEqual(got["ar"]["fresh"], "Sample Print Shop · حُدّث 11:02")

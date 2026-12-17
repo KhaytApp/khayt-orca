@@ -114,7 +114,7 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         elif kind == "hidden":
             _Tab.visible = False
         elif kind == "refresh":
-            threading.Thread(target=c.refresh_queue, daemon=True).start()
+            threading.Thread(target=c.refresh_now, daemon=True).start()
         elif kind == "pair":
             base = str(data.get("address") or "").strip()
             if not base.startswith("http://"):

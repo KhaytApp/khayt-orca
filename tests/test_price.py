@@ -351,6 +351,55 @@ class PriceTests(unittest.TestCase):
         self.assertIsNone(self.c.view()["price"])
         self.assertEqual(self.c.scopes, ["slices:send", "queue:read", "price:read"], "what was known is kept")
 
+    # -- a grant that changes while the tab is open (GUI check of 0.2.1, Dec 17) ------
+
+    def test_a_cost_grant_shows_without_a_new_export(self):
+        self.export()
+        self.ask(WITH_COST)
+        self.assertNotIn("cost", self.c.view()["price"])
+        StrictShop.scopes = ["slices:send", "queue:read", "price:read", "cost:read"]
+        self.c.refresh_scopes()
+        self.assertTrue(self.c._price_wanted, "the grant changed: the worker asks again")
+        StrictShop.answers.append(WITH_COST)
+        self.c.ask_price()
+        self.assertEqual(self.c.view()["price"]["cost"], {"unit": 28.1, "total": 84.3})
+
+    def test_the_price_comes_back_after_none_without_a_new_export(self):
+        self.export()
+        self.ask(PRICE_ONLY)
+        StrictShop.scopes = ["slices:send", "queue:read"]
+        self.c.refresh_scopes()
+        self.assertIsNone(self.c.view()["price"])
+        self.assertFalse(self.c._price_wanted, "no grant: nothing to ask")
+        StrictShop.scopes = ["slices:send", "queue:read", "price:read"]
+        self.c.refresh_scopes()
+        self.assertTrue(self.c._price_wanted)
+        self.ask(PRICE_ONLY)
+        self.assertEqual(self.c.view()["price"]["total"], 124.5)
+
+    def test_an_unchanged_grant_asks_nothing_again(self):
+        self.export()
+        self.ask(PRICE_ONLY)
+        self.c.refresh_scopes()
+        self.assertFalse(self.c._price_wanted)
+
+    def test_the_ask_itself_does_not_queue_a_second_ask(self):
+        self.export()
+        StrictShop.scopes = ["slices:send", "queue:read", "price:read", "cost:read"]
+        self.c.scopes = ["slices:send", "queue:read", "price:read"]
+        self.ask(WITH_COST)
+        self.assertIn("cost", self.c.view()["price"], "a new export checks the grant afresh")
+        self.assertFalse(self.c._price_wanted)
+
+    def test_refresh_checks_the_grant_at_once(self):
+        self.export()
+        self.ask(PRICE_ONLY)
+        calls = StrictShop.whoami_calls
+        StrictShop.scopes = ["slices:send", "queue:read"]
+        self.c.refresh_now()
+        self.assertEqual(StrictShop.whoami_calls, calls + 1, "not up to a minute later")
+        self.assertIsNone(self.c.view()["price"])
+
     def test_scopes_are_asked_at_most_once_a_minute(self):
         self.export()
         for _ in range(4):
