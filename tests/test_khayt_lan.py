@@ -189,6 +189,33 @@ class KhaytLanServer(unittest.TestCase):
         self.controller.refresh_scopes()
         self.assertIsNone(self.controller.price)
 
+    def test_a_grant_changed_in_khayt_reaches_the_shown_plate(self):
+        # GUI check of 0.2.1 (Dec 17): cost granted, or price granted back after None,
+        # showed nothing until a new export. Now the change asks the held plate again.
+        c = self.controller
+        self.cmd(cmd="prices", on=True)
+        self.cmd(cmd="grant", grant="price")
+        facts = self.cases[0]["facts"]
+        q = facts.get("qty", 1)
+        self.assertNotIn("cost", self.ask(facts))
+        with c._lock:
+            c._exported = True
+        try:
+            self.cmd(cmd="grant", grant="cost")
+            c.refresh_scopes()
+            self.assertTrue(c._price_wanted)
+            self.assertIn("cost", c.ask_price(q))
+            self.cmd(cmd="grant", grant=None)
+            c.refresh_scopes()
+            self.assertIsNone(c.price)
+            self.cmd(cmd="grant", grant="price")
+            c.refresh_scopes()
+            self.assertTrue(c._price_wanted)
+            self.assertEqual(c.ask_price(q)["state"], "on")
+        finally:
+            with c._lock:
+                c._exported, c._price_wanted = False, False
+
     def test_nothing_of_the_price_is_written_to_disk(self):
         self.cmd(cmd="prices", on=True)
         self.cmd(cmd="grant", grant="cost")
