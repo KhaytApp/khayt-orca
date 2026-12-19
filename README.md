@@ -41,7 +41,9 @@ slicer.
 - **Sends each exported file to the From slicer inbox.** Files wait in a local outbox until the
   Mac takes them, so a Mac that is off or busy loses nothing. In Khayt, the shop decides what
   each file becomes. Nothing creates a job, a quote or a print on its own, and the plugin never
-  starts a print.
+  starts a print. A file only goes to the shop it was exported for: one still waiting when
+  you pair again is not sent (export it again to send it to the new shop), and files sent
+  under an earlier pairing say so instead of asking the new one.
 - **Shows the shop's queue**: each open job's number, stage and machine, and the name of a file
   you sent for it. Never a job title, customer or note: the Mac does not send them.
 - **Shows the shop's price for the plate you just exported, only if the shop allows it.** Prices

@@ -77,6 +77,8 @@ const WORDS = {
       'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "Khayt didn't answer; send it again",
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
+    // A file only goes to the shop it was exported for (a whole sentence: it says what to do).
+    'earlier-pairing-unsent': 'Not sent: exported while paired with another shop. Export again to send it here.',
     inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.',
     waiting: (n) => n === 1 ? 'No jobs yet. One file is in the inbox, waiting for the shop to make it a job.'
       : 'No jobs yet. ' + n + ' files are in the inbox, waiting for the shop to make them jobs.', more: (n) => 'and ' + n + ' more',
@@ -91,6 +93,7 @@ const WORDS = {
     new: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
     sameAs: (f) => 'Same file as ' + f + ', already in the inbox',
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
+    'earlier-pairing': 'Sent under an earlier pairing',
     // The Mac's own words (Khayt queue.* and mac.life_badge_*): tests/test_app.py holds them equal.
     stage: {pending: 'Pending', printing: 'Printing', post: 'Post-Processing', qc: 'QC', on_hold: 'On Hold'},
     machine: {active: 'Ready', service: 'Under service', retired: 'Retired'},
@@ -113,6 +116,7 @@ const WORDS = {
       'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ خيط، أرسله مرة أخرى',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
+    'earlier-pairing-unsent': 'لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.',
     inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.',
     // Arabic counts: one, two (dual), 3–10 (plural), 11 and up (singular accusative).
     waiting: (n) => 'لا أعمال بعد. ' + (n === 1 ? 'في الصندوق ملف واحد ينتظر أن يجعله المتجر عملًا.'
@@ -128,6 +132,7 @@ const WORDS = {
     new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
     sameAs: (f) => 'مطابق لـ ' + ltr(f) + '، وهو في الصندوق بالفعل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
+    'earlier-pairing': 'أُرسل في إقران سابق',
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},
     machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
@@ -267,7 +272,8 @@ function draw(v) {
       : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
     const failed = s.state === 'failed';
     const why = failed ? (W.why[s.reason] || W.why.other) : '';
-    row($('sent'), [[s.file, 'grow mono'], [failed ? said + ' · ' + why : said, failed ? 'warn' : 'muted']]);
+    const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
+    row($('sent'), [[s.file, 'grow mono'], [line, failed ? 'warn' : 'muted']]);
   }
 }
 orca.onMessage((m) => {

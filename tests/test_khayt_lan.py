@@ -257,5 +257,75 @@ class KhaytLanServer(unittest.TestCase):
         return out
 
 
+@unittest.skipIf(_ready(), _ready() or "")
+class KhaytLanRepair(unittest.TestCase):
+    """0.2.3: a file belongs to the pairing it was exported under. Its own Khayt server:
+    pairing again moves the test server's grant to the new device, which the price
+    tests above must not see."""
+    setUpClass = classmethod(KhaytLanServer.setUpClass.__func__)
+    _stop_server = classmethod(KhaytLanServer._stop_server.__func__)
+    cmd = classmethod(KhaytLanServer.cmd.__func__)
+
+    @classmethod
+    def pair_again(cls):
+        """Pair once more with the same Khayt: a new device, as after Unpair and Pair."""
+        assert cls.cmd(cmd="open").get("ok") is True
+        got = {}
+
+        def plugin():
+            try:
+                got["paired"] = pairing.pair_on_lan(cls.base, "Orca test", "2.5.1", lambda n: None,
+                                                    sleep=lambda s: time.sleep(0.05))
+            except Exception as e:
+                got["error"] = e
+        t = threading.Thread(target=plugin, daemon=True)
+        t.start()
+        cls.cmd(cmd="approve")
+        t.join(20)
+        if "paired" not in got:
+            raise AssertionError("pairing failed: %r" % got.get("error"))
+        return got["paired"]
+
+    def test_after_pairing_again_older_files_say_earlier_pairing(self):
+        # 0.2.2 GUI re-check (Dec 17): Khayt keeps a sent file under the pairing that sent
+        # it, so a new pairing asking about it gets 404, and the row read "No longer in the inbox".
+        root = os.path.join(self.tmp, "plugin-repair")
+        c = app.Controller(root, shop_factory=transport.Shop)
+        self.addCleanup(c.stop)
+        first = self.pair_again()
+        c._save_paired(first)
+        c.paired = first
+        sent = os.path.join(self.tmp, "Sent_first.gcode")
+        with open(sent, "w", encoding="utf-8") as f:
+            f.write("; khayt-orca 0.2.3 re-pair test\nG28\nG1 X10 Y10\n")
+        c.send(sent)
+        c.deliver()
+        item = c.outbox.items()[0]
+        self.assertEqual(item["state"], "done", item)
+        self.assertEqual(c.refresh_sent(), 1)
+        self.assertEqual(c.view()["sent"][0]["shop"], "in-inbox")
+
+        waiting = os.path.join(self.tmp, "Waiting_first.gcode")
+        with open(waiting, "w", encoding="utf-8") as f:
+            f.write("; khayt-orca 0.2.3 waiting file\nG28\nG1 X20 Y20\n")
+        c.send(waiting)                       # exported under the first pairing, not yet sent
+
+        second = self.pair_again()
+        # The premise, from Khayt itself: the new pairing cannot see the first one's slice.
+        with self.assertRaises(transport.ShopError) as e:
+            transport.Shop(self.base, second).slice_state(item["sliceId"])
+        self.assertEqual(e.exception.status, 404)
+
+        c._save_paired(second)
+        c.paired = second
+        c.outbox.mark(item["id"], checkedAt=0)
+        self.assertEqual(c.refresh_sent(), 0, "the new pairing is not asked")
+        c.deliver()
+        rows = c.view()["sent"]
+        self.assertEqual(rows[0]["shop"], "earlier-pairing")
+        self.assertEqual((rows[1]["state"], rows[1]["reason"]), ("failed", "earlier-pairing"))
+        self.assertIsNone(c.outbox.items()[1]["sliceId"], "nothing reserved at the new pairing")
+
+
 if __name__ == "__main__":
     unittest.main()

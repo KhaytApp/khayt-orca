@@ -62,8 +62,10 @@ class Outbox:
                 continue
         return sorted(out, key=lambda i: i["queuedAt"])
 
-    def add(self, file_path: str, name: Optional[str] = None, **capture_kw) -> dict:
-        """Copy the file in under `name` (the name the shop sees; default: its own)."""
+    def add(self, file_path: str, name: Optional[str] = None, pairing: str = "", **capture_kw) -> dict:
+        """Copy the file in under `name` (the name the shop sees; default: its own).
+        `pairing` is the device id it was exported under ("" when not paired): a file
+        only ever goes to the shop it was exported for."""
         item_id = uuid.uuid4().hex[:16]
         os.makedirs(self._dir(item_id))
         name = os.path.basename(name or file_path)
@@ -75,7 +77,8 @@ class Outbox:
             shutil.rmtree(self._dir(item_id), ignore_errors=True)   # no half-made item left behind
             raise
         item = {"id": item_id, "file": name, "capture": cap, "state": "new", "sliceId": None,
-                "queuedAt": self.clock(), "nextAt": 0, "tries": 0, "hashRetries": 0, "reason": None}
+                "queuedAt": self.clock(), "nextAt": 0, "tries": 0, "hashRetries": 0, "reason": None,
+                "pairing": pairing}
         self._save(item)
         return item
 
