@@ -152,6 +152,92 @@ class ControllerTests(unittest.TestCase):
         self.c.outbox.mark(self.c.outbox.items()[0]["id"], macState="left-inbox")
         self.assertNotIn("sameAs", self.c.view()["sent"][1])
 
+    # -- 0.2.3: a file belongs to the pairing it was exported under ----------------
+
+    def _repair(self):
+        """Pair again (a new device id): the same shop or another, the plugin can't tell."""
+        other = pairing.Paired(base="http://192.0.2.21:3219", device_id="dev_FakePluginDevice02",
+                               key=pairing.b64(bytes(32)), mac_identity="")
+        self.c.paired = other
+        self.c._save_paired(other)
+
+    def _file(self, name, body="G28\n"):
+        p = os.path.join(self.tmp.name, name)
+        pathlib.Path(p).write_text(body, encoding="utf-8")
+        return p
+
+    def test_a_file_remembers_the_pairing_it_was_exported_under(self):
+        self.c.send(self._file("A.gcode"))
+        self.assertEqual(self.c.outbox.items()[0]["pairing"], PAIRED.device_id)
+
+    def test_files_sent_under_an_earlier_pairing_are_not_asked_about(self):
+        # 0.2.2 GUI re-check (Dec 17): after pairing again, older rows read "No longer in the
+        # inbox", because the new pairing asked the shop and the shop answered 404.
+        self.c.send(self._file("A.gcode"))
+        self.c.deliver()
+        self._repair()
+        FakeShop.calls.clear()
+        self.assertEqual(self.c.refresh_sent(), 0)
+        self.assertEqual([c for c in FakeShop.calls if c.startswith("state")], [], "never asks the new pairing")
+        self.assertEqual(self.c.view()["sent"][0]["shop"], "earlier-pairing")
+
+    def test_files_from_before_023_keep_the_old_behaviour(self):
+        self.c.send(self._file("A.gcode"))
+        self.c.deliver()
+        item = self.c.outbox.items()[0]
+        item.pop("pairing")
+        self.c.outbox._save(item)
+        self._repair()
+        FakeShop.slice_states = ["in-inbox"]
+        self.assertEqual(self.c.refresh_sent(), 1, "no pairing on record: asked as before")
+        self.assertEqual(self.c.view()["sent"][0]["shop"], "in-inbox")
+
+    def test_a_waiting_file_never_goes_to_another_pairing(self):
+        # Exported for shop A, still waiting when the user paired with shop B: never sent to B.
+        self.c.send(self._file("ForShopA.gcode"))
+        self._repair()
+        FakeShop.calls.clear()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, [], "nothing announced or uploaded")
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["state"], row["reason"]), ("failed", "earlier-pairing"))
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, [], "and not on a later round either")
+
+    def test_a_half_sent_file_never_finishes_at_another_pairing(self):
+        self.c.send(self._file("ForShopA.gcode"))
+        item = self.c.outbox.items()[0]
+        self.c.outbox.mark(item["id"], state="announced", sliceId="S" * 16)
+        self._repair()
+        FakeShop.calls.clear()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, [])
+        self.assertEqual(self.c.outbox.items()[0]["sliceId"], None)
+        self.assertEqual(self.c.view()["sent"][0]["reason"], "earlier-pairing")
+
+    def test_a_file_exported_while_unpaired_goes_to_the_first_pairing(self):
+        self.c.paired = None
+        self.c.send(self._file("A.gcode"))
+        self.assertEqual(self.c.outbox.items()[0]["pairing"], "")
+        self._repair()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["announce", "upload"])
+        self.assertEqual(self.c.outbox.items()[0]["pairing"], "dev_FakePluginDevice02")
+
+    def test_same_file_never_points_at_an_earlier_pairing(self):
+        clock = [1_800_000_000.0]
+        self.c.clock = lambda: clock[0]
+        self.c.outbox.clock = self.c.clock
+        self.c.send(self._file("Benchy_a.gcode"))
+        self.c.deliver()
+        clock[0] += 1
+        self._repair()
+        self.c.send(self._file("Benchy_b.gcode"))
+        self.c.deliver()
+        sent = self.c.view()["sent"]
+        self.assertEqual(sent[0]["shop"], "earlier-pairing")
+        self.assertNotIn("sameAs", sent[1], "not in this pairing's inbox")
+
     def test_a_slice_the_mac_forgot_is_gone_not_an_error(self):
         p = os.path.join(self.tmp.name, "Bracket_PLA.gcode")
         pathlib.Path(p).write_text("G28\n", encoding="utf-8")
@@ -258,6 +344,14 @@ class TabScript(unittest.TestCase):
         # The same bytes exported twice: Khayt keeps one inbox file, the row says so (Dec 17).
         self.assertEqual(got["en"]["sent"][3], "z.gcode | Same file as a.gcode, already in the inbox")
         self.assertEqual(got["ar"]["sent"][3], "z.gcode | مطابق لـ \u2066a.gcode\u2069، وهو في الصندوق بالفعل")
+        # 0.2.3: a file belongs to the pairing it was exported under.
+        self.assertEqual(got["en"]["sent"][4], "y.gcode | Sent under an earlier pairing")
+        self.assertEqual(got["ar"]["sent"][4], "y.gcode | أُرسل في إقران سابق")
+        self.assertEqual(got["en"]["sent"][5],
+                         "x.gcode | Not sent: exported while paired with another shop. Export again to send it here.")
+        self.assertEqual(got["ar"]["sent"][5],
+                         "x.gcode | لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.")
+        self.assertFalse(any("earlier-pairing" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")
         self.assertEqual(got["ar"]["fresh"], "Sample Print Shop · حُدّث 11:02")

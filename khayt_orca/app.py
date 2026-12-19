@@ -32,7 +32,7 @@ SCOPES_EVERY = 60
 # to see, and it carries no age, so it goes (a later ask brings it back).
 SCOPE_FAILS_DROP = 3
 # What the shop did with a file once it was in the inbox. Settled ones are not asked about again.
-SETTLED = ("left-inbox", "expired", "gone")
+SETTLED = ("left-inbox", "expired", "gone", "earlier-pairing")
 
 
 def read_lang(root: str) -> str:
@@ -158,7 +158,9 @@ class Controller:
     def send(self, gcode_path: str, name: Optional[str] = None, **capture_kw) -> dict:
         """After an export: queue the file (copied, under `name` if given) and wake the worker.
         Never blocks on the network."""
-        item = self.outbox.add(gcode_path, name=name, **capture_kw)
+        with self._lock:
+            under = self.paired.device_id if self.paired else ""
+        item = self.outbox.add(gcode_path, name=name, pairing=under, **capture_kw)
         # A new plate: the old price is not this plate's. Quantity starts at 1 again,
         # and the worker asks the Mac (never this thread: it is Orca's export).
         with self._lock:
@@ -172,10 +174,35 @@ class Controller:
         self.on_change()
         return item
 
+    def _earlier(self, item: dict) -> bool:
+        """Sent (or exported) under a pairing that is not this one. The shop keeps a
+        sent file under the pairing that sent it, so this pairing cannot ask about it.
+        Files from before 0.2.3 carry no pairing and keep the old behaviour."""
+        under = item.get("pairing")
+        return bool(under) and bool(self.paired) and under != self.paired.device_id
+
+    def _hold_earlier(self) -> bool:
+        """Files still waiting from an earlier pairing are never sent to this one: a file
+        only goes to the shop it was exported for. A waiting file with no pairing (exported
+        while unpaired, or before 0.2.3) is taken by this pairing."""
+        held = False
+        for item in self.outbox.items():
+            if item["state"] not in ("new", "announced"):
+                continue
+            if self._earlier(item):
+                self.outbox.mark(item["id"], state="failed", reason="earlier-pairing", sliceId=None)
+                held = True
+            elif not item.get("pairing"):
+                self.outbox.mark(item["id"], pairing=self.paired.device_id)
+        return held
+
     def deliver(self) -> list:
         """One round of the outbox (what the worker runs)."""
         if not self.paired:
             return []
+        held = self._hold_earlier()
+        if held:
+            self.on_change()
         try:
             moved = self.outbox.drain(self.shop())
         except OSError:
@@ -226,6 +253,8 @@ class Controller:
         for item in self.outbox.items():
             if item["state"] != "done" or not item.get("sliceId") or item.get("macState") in SETTLED:
                 continue
+            if self._earlier(item):
+                continue                        # the view says "Sent under an earlier pairing"
             if now - item.get("checkedAt", 0) < SLICE_CHECK_EVERY:
                 continue
             try:
@@ -402,9 +431,11 @@ class Controller:
         jobs = [{k: j.get(k) for k in ("number", "stage", "machine", "file")} for j in q.get("jobs", [])
                 if isinstance(j, dict)]
         machines = [{k: m.get(k) for k in ("name", "state")} for m in q.get("machines", []) if isinstance(m, dict)]
-        sent = [{"file": i["file"], "state": i["state"], "reason": i.get("reason"), "shop": i.get("macState")}
-                for i in self.outbox.items()[-20:]]
-        self._mark_same(sent, self.outbox.items()[-20:])
+        items = self.outbox.items()[-20:]
+        sent = [{"file": i["file"], "state": i["state"], "reason": i.get("reason"),
+                 "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
+                for i in items]
+        self._mark_same(sent, items)
         return {
             "paired": bool(self.paired),
             "shop": (q.get("shop") or {}).get("name") if isinstance(q.get("shop"), dict) else None,
