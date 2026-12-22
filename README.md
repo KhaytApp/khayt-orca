@@ -18,8 +18,8 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
    OrcaSlicer asks once whether the plugin may create threads: answer **Yes**. It sends files
    and asks Khayt in the background, so it can't run without them (answering No leaves it off,
    and OrcaSlicer asks again next time you turn it on).
-4. Open the **Khayt** tab and pair with the computer running Khayt (pick it, or type the
-   address Khayt shows). OrcaSlicer asks once whether the plugin may reach that address:
+4. Open the **Khayt** tab and pair with the computer running Khayt (type the address
+   Khayt shows). OrcaSlicer asks once whether the plugin may reach that address:
    answer **Allow** (never *Full access*).
 5. Both screens show the same 6-digit number. Check it, then approve in Khayt.
 6. To send files: in Process ▸ Others (Advanced on), under *Slicing Pipeline Plugin*, click
@@ -29,8 +29,8 @@ The tab is in English or Arabic, following your computer's language (macOS: Syst
 General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language
 list has no Arabic, so the tab does not follow it.
 
-Turning **Accept files from slicers** off stops every slicer sending; turning it on again
-needs no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
+Turning **Accept files from slicers** off stops every slicer sending. Files exported meanwhile
+wait for as long as it is off and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
 slicer.
 
 ## What it does
@@ -39,7 +39,8 @@ slicer.
   click **Pair a slicer**; in the plugin you enter the address Khayt shows. Both screens show
   the same 6-digit number: check it, then approve in Khayt. The plugin never sees your LAN PIN.
 - **Sends each exported file to the From slicer inbox.** Files wait in a local outbox until the
-  Mac takes them, so a Mac that is off or busy loses nothing. In Khayt, the shop decides what
+  Mac takes them, so a Mac that is off or busy loses nothing; the plugin deletes its own
+  copy three days after Khayt confirms it has the file. In Khayt, the shop decides what
   each file becomes. Nothing creates a job, a quote or a print on its own, and the plugin never
   starts a print. A file only goes to the shop it was exported for: one still waiting when
   you pair again is not sent (export it again to send it to the new shop), and files sent

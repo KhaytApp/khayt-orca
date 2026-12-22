@@ -53,6 +53,8 @@ class RouteVectors(unittest.TestCase):
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"] + 1, body, c["mac"]))
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body + b"x", c["mac"]))
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body, None))
+                # Anyone can answer: a header compare_digest cannot take is a wrong one, not a crash.
+                self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body, "m\xe9\u062e"))
 
     def test_seal_key_and_aad(self):
         for c in self.v["seal"]:
@@ -239,6 +241,45 @@ class AgainstAFakeMac(unittest.TestCase):
         with self.assertRaises(transport.ShopError) as e:
             self.shop.upload(got["sliceId"], p)
         self.assertEqual(e.exception.reason, "unsigned-answer")
+
+
+class CutOff(unittest.TestCase):
+    """http.client's own errors are not OSErrors: until 0.2.4 one of them ended the worker."""
+
+    def answered(self, raw, ask):
+        import socket
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            def serve():
+                conn, _ = s.accept()
+                with conn:
+                    conn.settimeout(5)
+                    conn.recv(65536)
+                    conn.sendall(raw)
+                    conn.shutdown(socket.SHUT_WR)
+                    try:
+                        while conn.recv(65536):
+                            pass
+                    except OSError:
+                        pass
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            try:
+                return ask("http://127.0.0.1:%d" % s.getsockname()[1])
+            finally:
+                t.join(10)
+
+    def test_a_cut_off_or_garbled_answer_is_a_connection_failure(self):
+        paired = pairing.Paired(base="", device_id="dev_x", key=pairing.b64(bytes(32)), mac_identity="")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.gcode")
+            pathlib.Path(path).write_text("G28\n", encoding="utf-8")
+            asks = {"send": lambda base: transport.Shop(base, paired, timeout=5).whoami(),
+                    "upload": lambda base: transport.Shop(base, paired, timeout=5).upload("S" * 16, path),
+                    "pair": lambda base: pairing._http("GET", base + "/x", timeout=5)}
+            for raw in (b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{", b"not http at all\r\n\r\n"):
+                for name, ask in asks.items():
+                    with self.subTest(name, raw=raw[:12]), self.assertRaises(ConnectionError):
+                        self.answered(raw, ask)
 
 
 if __name__ == "__main__":

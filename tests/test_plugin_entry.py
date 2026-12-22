@@ -122,6 +122,26 @@ class OrcaExport(Entry):
         self.assertEqual(os.listdir(c.outbox.root) if os.path.isdir(c.outbox.root) else [], [],
                          "no half-made outbox item left behind")
 
+    def test_a_pairing_that_fails_in_any_way_gives_the_button_back(self):
+        import time
+        self.plugin.pairing.reach = lambda base: None
+        t = self.plugin._Tab()
+        deliver(t, {"type": "pair", "address": "https://192.0.2.20"})
+        self.assertEqual(t.sent[-1], {"type": "pair-failed", "reason": "address"})
+        tried = []
+
+        def broken(base, name, show):
+            tried.append(base)
+            raise KeyError("odd")
+        self.plugin.controller().pair = broken
+        deliver(t, {"type": "pair", "address": "192.0.2.20"})
+        for _ in range(100):
+            if t.sent[-1].get("reason") == "bad-answer":
+                break
+            time.sleep(0.05)
+        self.assertEqual(t.sent[-1], {"type": "pair-failed", "reason": "bad-answer"})
+        self.assertEqual(tried, ["http://192.0.2.20:3219"])
+
     def test_quantity_and_retry_ask_the_mac_on_a_thread(self):
         import threading
         c = self._paired()

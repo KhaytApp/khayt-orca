@@ -74,7 +74,9 @@ def reply_mac(key: bytes, nonce: str, status: int, body: bytes) -> str:
 
 
 def reply_is_signed(key: bytes, nonce: str, status: int, body: bytes, sent: Optional[str]) -> bool:
-    return bool(sent) and hmac.compare_digest(reply_mac(key, nonce, status, body), sent)
+    # As bytes: compare_digest raises on a non-ASCII str, and anyone on the Wi-Fi can send one.
+    return bool(sent) and hmac.compare_digest(reply_mac(key, nonce, status, body).encode("utf-8"),
+                                              sent.encode("utf-8", "replace"))
 
 
 def seal_key(key: bytes, connector_id: str) -> bytes:
@@ -193,6 +195,8 @@ class Shop:
             conn.request(method, path, body=body or None, headers=headers)
             r = conn.getresponse()
             answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+        except http.client.HTTPException as e:
+            raise pairing.garbled(e)
         finally:
             conn.close()
         return self._trusted(answer, headers["x-khayt-nonce"])
@@ -269,6 +273,8 @@ class Shop:
                         conn.sock.sendall(chunk)
             r = conn.getresponse()
             answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+        except http.client.HTTPException as e:
+            raise pairing.garbled(e)
         finally:
             conn.close()
         answer = self._trusted(answer, headers["x-khayt-nonce"])

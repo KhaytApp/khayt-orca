@@ -21,6 +21,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 import http.client
@@ -37,6 +38,7 @@ CANONICAL_PREFIX = "khayt-req-v1"
 ENROL_PREFIX = "khayt-enrol:"
 POLL_EVERY = 2.0
 POLL_FOR = 130.0
+DEFAULT_PORT = 3219     # Khayt's network server, as the tab's example shows
 
 
 def b64(data: bytes) -> str:
@@ -138,6 +140,23 @@ class PairingError(Exception):
         self.reason = reason
 
 
+def garbled(e: Exception) -> ConnectionError:
+    """An answer cut off or not HTTP at all (http.client.HTTPException, which is NOT an
+    OSError), as the connection failure it is: callers wait and try again."""
+    return ConnectionError(f"no usable answer ({type(e).__name__})")
+
+
+def shop_address(text) -> str:
+    """The shop's base address from what a person typed: `192.0.2.20`, `192.0.2.20:3219`
+    or `http://…`. Without a port it is Khayt's own, never port 80. ValueError: not an address."""
+    text = str(text or "").strip()
+    u = urllib.parse.urlsplit(text if "://" in text else "http://" + text)
+    if u.scheme != "http" or not u.hostname or re.search(r"\s", u.hostname):
+        raise ValueError("the shop's address is http://host:port on this network")
+    host = "[" + u.hostname + "]" if ":" in u.hostname else u.hostname
+    return "http://%s:%d" % (host, DEFAULT_PORT if u.port is None else u.port)
+
+
 def _http(method: str, url: str, body: Optional[bytes] = None, headers: Optional[dict] = None,
           timeout: float = 10.0):
     """One plain HTTP request, through http.client and never urllib.
@@ -159,6 +178,8 @@ def _http(method: str, url: str, body: Optional[bytes] = None, headers: Optional
         conn.request(method, path, body=body, headers=sent)
         reply = conn.getresponse()
         return reply.status, reply.read()
+    except http.client.HTTPException as e:
+        raise garbled(e)
     finally:
         conn.close()
 

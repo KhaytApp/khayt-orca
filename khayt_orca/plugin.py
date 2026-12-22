@@ -116,12 +116,10 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         elif kind == "refresh":
             threading.Thread(target=c.refresh_now, daemon=True).start()
         elif kind == "pair":
-            base = str(data.get("address") or "").strip()
-            if not base.startswith("http://"):
-                base = "http://" + base
             # Here, on Orca's main thread, so Orca can ask about this host once
             # and remember it; the pairing then runs on a thread.
             try:
+                base = pairing.shop_address(data.get("address"))
                 pairing.reach(base)
             except PermissionError:
                 self.post_message({"type": "pair-failed", "reason": "permission"})
@@ -142,6 +140,8 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
                     self.post_message({"type": "pair-failed", "reason": e.reason})
                 except OSError:
                     self.post_message({"type": "pair-failed", "reason": "offline"})
+                except Exception:  # noqa: BLE001 - the Pair button must come back
+                    self.post_message({"type": "pair-failed", "reason": "bad-answer"})
             threading.Thread(target=run, daemon=True).start()
         elif kind == "qty":
             # The page waits 600 ms after the last click before it says so.
