@@ -10,6 +10,7 @@ plugin's own outbox. There is no customer data to show: the Mac never sends any.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sys
@@ -18,7 +19,7 @@ import time
 from typing import Callable, Optional
 
 from . import compat, pairing, price, transport
-from .outbox import Outbox
+from .outbox import WAITING, Outbox
 
 PAIRED_FILE = "pairing.json"     # never "secret"/"cert"/"conf": Orca's audit hook refuses those
 STATE_FILE = "state.json"
@@ -79,6 +80,11 @@ class Controller:
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self._switched_on = False               # the shop takes files again: send what waited
+        self._moved = False                     # Khayt answered at a new address: likewise
+        self._again: set = set()                # "Send again" pressed; the worker does it
+        # The process preset in use has no Khayt step (True), has it (False), or could not be
+        # read (None: say nothing). plugin.py reads it from Orca, on Orca's main thread.
+        self.step_missing: Optional[bool] = None
         self.on_change: Callable[[], None] = lambda: None
 
     def _changed(self) -> None:
@@ -129,6 +135,37 @@ class Controller:
             self._forget_price()
         self._wake.set()
         self._changed()
+
+    def move(self, base: str) -> Optional[str]:
+        """Khayt has a new address (blocking: call from a thread). One signed question goes
+        there, with no file and never the key; the address is kept only when the answer is
+        signed with this pairing's key. Returns None, or why the old address stays."""
+        old = self.paired
+        if not old:
+            return "unsure"
+        new = dataclasses.replace(old, base=base)
+        try:
+            self.shop_factory(base, new).whoami()
+        except transport.ShopError as e:
+            if e.reason == "connectors-off":
+                return "switched-off"
+            if e.reason == "device-clock" or (e.reason != "unsigned-answer" and (e.status == 429 or e.status >= 500)):
+                return "unsure"
+            return "other"                      # unsigned, or it does not know this computer
+        except OSError:
+            return "offline"
+        with self._lock:
+            if self.paired is not old:
+                return "unsure"                 # unpaired or paired again meanwhile
+            try:
+                self._save_paired(new)
+            except OSError:
+                return "unsure"
+            self.paired = new
+            self.problem = None
+        self._moved = True
+        self._wake.set()
+        return None
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
         if tell_the_mac and self.paired:
@@ -202,7 +239,7 @@ class Controller:
         while unpaired, or before 0.2.3) is taken by this pairing."""
         held = False
         for item in self.outbox.items():
-            if item["state"] not in ("new", "announced"):
+            if item["state"] not in WAITING:
                 continue
             if self._earlier(item):
                 self.outbox.mark(item["id"], state="failed", reason="earlier-pairing", sliceId=None)
@@ -211,10 +248,35 @@ class Controller:
                 self.outbox.mark(item["id"], pairing=self.paired.device_id)
         return held
 
+    def _can_send_again(self, item: dict) -> bool:
+        return bool(self.paired) and not self._earlier(item) and self.outbox.can_send_again(item)
+
+    def send_again(self, item_id) -> None:
+        """The row's button. The row says "Waiting to send" at once; the worker does the rest
+        (only it writes the outbox)."""
+        if any(i["id"] == item_id and self._can_send_again(i) for i in self.outbox.items()):
+            with self._lock:
+                self._again.add(item_id)
+            self._wake.set()
+        self._changed()
+
+    def _take_again(self) -> None:
+        with self._lock:
+            asked = sorted(self._again)
+        for item in self.outbox.items():
+            if item["id"] in asked and self._can_send_again(item):
+                self.outbox.again(item["id"])
+        with self._lock:
+            self._again.difference_update(asked)
+
     def deliver(self) -> list:
         """One round of the outbox (what the worker runs)."""
         if not self.paired:
             return []
+        self._take_again()
+        if self._moved:
+            self._moved = False
+            self.outbox.hurry("offline")
         if self._switched_on:
             self._switched_on = False
             self.outbox.hurry("connectors-off")
@@ -231,7 +293,8 @@ class Controller:
 
     def refresh_queue(self) -> Optional[dict]:
         """Ask for the queue (ETag: an unchanged queue costs the Mac nothing)."""
-        if not self.paired:
+        asked = self.paired
+        if not asked:
             return None
         try:
             snap, etag = self.shop().queue(self.etag)
@@ -243,7 +306,9 @@ class Controller:
             self.queue_at = self.clock()        # a 304 is an answer too: the queue is current
             self.problem = None
         except transport.ShopError as e:
-            if e.reason in ("device-revoked", "device-unknown"):
+            if self.paired is not asked:
+                pass                            # an answer from before the address or pairing changed
+            elif e.reason in ("device-revoked", "device-unknown"):
                 self.forget_pairing(tell_the_mac=False)
                 self.problem = "unpaired"
             elif e.status == 403 and e.reason == "connectors-off":
@@ -456,7 +521,12 @@ class Controller:
                 if isinstance(j, dict)]
         machines = [{k: m.get(k) for k in ("name", "state")} for m in q.get("machines", []) if isinstance(m, dict)]
         items = self.outbox.items()[-20:]
-        sent = [{"file": i["file"], "state": i["state"], "reason": i.get("reason"),
+        with self._lock:
+            again = set(self._again)            # pressed, and the worker has not got to it yet
+        items = [dict(i, state="new", reason=None) if i["id"] in again and i["state"] == "failed" else i
+                 for i in items]
+        sent = [{"id": i["id"], "file": i["file"], "state": i["state"], "reason": i.get("reason"),
+                 "again": self._can_send_again(i),
                  "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
                 for i in items]
         self._mark_same(sent, items)
@@ -466,6 +536,10 @@ class Controller:
             "jobs": jobs, "more": q.get("more"), "machines": machines,
             "inboxWaiting": (q.get("inbox") or {}).get("waiting") if isinstance(q.get("inbox"), dict) else None,
             "sent": sent, "problem": self.problem,
+            # host:port as the person typed it, to start "Change address" from.
+            "address": self.paired.base.split("://", 1)[-1] if self.paired else None,
+            "noStep": bool(self.paired) and self.step_missing is True,
+            "version": self.version,
             # The tab says when the queue was last current, and that it is stale
             # when a refresh fails (the last good queue stays on screen).
             "updatedAt": int(self.queue_at * 1000) if self.queue_at else None,

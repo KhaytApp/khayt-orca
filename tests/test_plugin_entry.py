@@ -142,6 +142,63 @@ class OrcaExport(Entry):
         self.assertEqual(t.sent[-1], {"type": "pair-failed", "reason": "bad-answer"})
         self.assertEqual(tried, ["http://192.0.2.20:3219"])
 
+    def test_the_missing_step_is_read_from_the_process_preset(self):
+        import orca
+        self.plugin.controller().paired = self.plugin.pairing.Paired("http://192.0.2.20:3219", "dev_x", "AA==", "")
+        t = self.plugin._Tab()
+        key = "slicing_pipeline_plugin"
+        for value, said in (("", True), ('"Khayt: send to inbox"', False), ('Other;"Khayt: send to inbox"', False),
+                            ('"Another plugin"', True), (None, False)):
+            orca.process_preset = {} if value is None else {key: value}
+            deliver(t, {"type": "ready"})
+            self.assertIs(t.sent[-1]["view"]["noStep"], said, value)
+        # In view, it looks again every few seconds and says something only on a change.
+        before = len(t.sent)
+        deliver(t, {"type": "step"})
+        self.assertEqual(len(t.sent), before)
+        orca.process_preset = {key: ""}
+        deliver(t, {"type": "step"})
+        self.assertTrue(t.sent[-1]["view"]["noStep"])
+        # An OrcaSlicer without the call, or one that refuses it: nothing is said.
+        host, orca.host = orca.host, None
+        deliver(t, {"type": "step"})
+        self.assertFalse(t.sent[-1]["view"]["noStep"])
+        orca.host = host
+
+    def test_change_address_always_answers(self):
+        import time
+        t, c = self.plugin._Tab(), self.plugin.controller()
+        c.refresh_now = lambda: None
+
+        def reach(raises):
+            def go(base):
+                if raises:
+                    raise raises
+            self.plugin.pairing.reach = go
+        for raises, address, reason in ((None, "https://x", "address"), (PermissionError(), "192.0.2.35", "permission"),
+                                        (ConnectionRefusedError(), "192.0.2.35", "offline")):
+            reach(raises)
+            deliver(t, {"type": "move", "address": address})
+            self.assertEqual(t.sent[-1], {"type": "move-failed", "reason": reason})
+        reach(None)
+        tried = []
+        for result, says in (("other", {"type": "move-failed", "reason": "other"}), (None, {"type": "moved"}),
+                             (KeyError("odd"), {"type": "move-failed", "reason": "unsure"})):
+            def move(base, result=result):
+                tried.append(base)
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            c.move = move
+            t.sent = []
+            deliver(t, {"type": "move", "address": "192.0.2.35"})
+            for _ in range(100):
+                if t.sent:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(t.sent, [says])
+        self.assertEqual(set(tried), {"http://192.0.2.35:3219"})
+
     def test_quantity_and_retry_ask_the_mac_on_a_thread(self):
         import threading
         c = self._paired()

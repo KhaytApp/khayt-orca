@@ -20,8 +20,8 @@ class Clock:
 class FakeShop:
     """Answers from a script: each call pops the next reply (or raises it)."""
 
-    def __init__(self, announce=(), upload=()):
-        self.announces, self.uploads = list(announce), list(upload)
+    def __init__(self, announce=(), upload=(), state=()):
+        self.announces, self.uploads, self.states = list(announce), list(upload), list(state)
         self.calls = []
 
     def _next(self, q, what):
@@ -37,6 +37,9 @@ class FakeShop:
     def upload(self, slice_id, path, sha256):
         assert os.path.exists(path)
         return self._next(self.uploads, "upload " + slice_id)
+
+    def slice_state(self, slice_id):
+        return self._next(self.states, "state " + slice_id)
 
 
 class OutboxTests(unittest.TestCase):
@@ -83,9 +86,10 @@ class OutboxTests(unittest.TestCase):
     def test_an_expired_slice_is_announced_again(self):
         self.box.add(self.export)
         shop = FakeShop(announce=[{"sliceId": "A" * 16}, {"sliceId": "B" * 16}],
-                        upload=[ShopError(404, "unknown-slice"), {"state": "in-inbox"}])
+                        upload=[ShopError(404, "unknown-slice"), {"state": "in-inbox"}], state=["expired"])
         self.box.drain(shop)
-        self.assertEqual(shop.calls, ["announce", "upload " + "A" * 16, "announce", "upload " + "B" * 16])
+        self.assertEqual(shop.calls, ["announce", "upload " + "A" * 16, "state " + "A" * 16,
+                                      "announce", "upload " + "B" * 16])
         self.assertEqual(self.box.items()[0]["state"], "done")
 
     def test_hash_mismatch_retried_once_then_failed(self):
@@ -95,6 +99,96 @@ class OutboxTests(unittest.TestCase):
         self.box.drain(shop)
         item = self.box.items()[0]
         self.assertEqual((item["state"], item["reason"]), ("failed", "hash-mismatch"))
+
+    # -- "Send again" and the answers that got lost
+
+    def failed(self, **fields):
+        item = self.box.add(self.export)
+        self.box.mark(item["id"], state="failed", **fields)
+        return item["id"]
+
+    def test_an_upload_whose_answer_was_lost_is_not_sent_twice(self):
+        # Khayt filed it, the answer never came: the next try gets 409 not-awaiting-file.
+        self.box.add(self.export)
+        shop = FakeShop(announce=[{"sliceId": "S" * 16}],
+                        upload=[ConnectionResetError(), ShopError(409, "not-awaiting-file")], state=["left-inbox"])
+        self.box.drain(shop)
+        self.clock.t += 10
+        self.assertEqual(self.box.step(shop)["state"], "asking")
+        self.assertIsNone(self.box.step(shop), "it may still be taking the file in: not asked at once")
+        self.clock.t += 60
+        item = self.box.step(shop)
+        self.assertEqual((item["state"], item["macState"]), ("done", "left-inbox"))
+        self.assertEqual(shop.calls.count("announce"), 1)
+
+    def test_send_again_asks_about_the_same_id_first(self):
+        for state, then in (("in-inbox", []), ("left-inbox", []), ("awaiting-file", ["upload " + "S" * 16]),
+                            ("expired", ["announce", "upload " + "N" * 16])):
+            with self.subTest(state):
+                item_id = self.failed(reason="gave-up", sliceId="S" * 16, lostAt=self.clock.t)
+                self.assertTrue(self.box.again(item_id))
+                shop = FakeShop(announce=[{"sliceId": "N" * 16}], upload=[{"state": "in-inbox"}], state=[state])
+                self.box.drain(shop)
+                self.assertEqual(shop.calls, ["state " + "S" * 16] + then)
+                self.assertEqual({i["state"] for i in self.box.items()}, {"done"})
+
+    def test_khayt_never_gave_it_an_id_so_it_is_simply_announced(self):
+        item_id = self.failed(reason="inbox-full")
+        self.assertTrue(self.box.again(item_id))
+        shop = FakeShop(announce=[ShopError(409, "inbox-full"), {"sliceId": "S" * 16}], upload=[{"state": "in-inbox"}])
+        self.box.drain(shop)
+        self.assertEqual(self.box.items()[0]["reason"], "inbox-full", "still full: it says so again")
+        self.assertTrue(self.box.again(item_id))
+        self.box.drain(shop)
+        self.assertEqual(self.box.items()[0]["state"], "done")
+
+    def test_when_khayt_has_forgotten_the_id_the_row_says_so_before_it_is_sent(self):
+        day = 24 * 3600
+        item_id = self.failed(reason="gave-up", sliceId="S" * 16, lostAt=self.clock.t - 8 * day)
+        self.box.again(item_id)
+        shop = FakeShop(state=[ShopError(404, "unknown-slice")])
+        self.box.drain(shop)
+        item = self.box.items()[0]
+        self.assertEqual((item["state"], item["reason"]), ("failed", "maybe-there"))
+        self.assertEqual(shop.calls, ["state " + "S" * 16], "nothing sent yet")
+        self.assertTrue(self.box.again(item_id), "pressed again, knowing it")
+        shop = FakeShop(announce=[{"sliceId": "N" * 16}], upload=[{"state": "in-inbox"}])
+        self.box.drain(shop)
+        self.assertEqual(shop.calls, ["announce", "upload " + "N" * 16])
+        # Given up on by 0.2.3, which kept no note of a lost answer: the same warning.
+        old = self.failed(reason="gave-up", sliceId="S" * 16, queuedAt=self.clock.t - 9 * day)
+        self.box.again(old)
+        self.box.drain(FakeShop(state=[ShopError(404, "unknown-slice")]))
+        self.assertEqual([i["reason"] for i in self.box.items() if i["id"] == old], ["maybe-there"])
+        self.box.forget(old, "Bracket_PLA.gcode")
+        # Refused outright: Khayt does not have it, however old, so there is no warning.
+        self.box.forget(item_id, "Bracket_PLA.gcode")
+        item_id = self.box.add(self.export)["id"]
+        self.box.drain(FakeShop(announce=[{"sliceId": "S" * 16}], upload=[ShopError(422, "hash-mismatch")] * 2))
+        self.clock.t += 9 * day
+        self.assertTrue(self.box.again(item_id))
+        shop = FakeShop(announce=[{"sliceId": "N" * 16}], upload=[{"state": "in-inbox"}])
+        self.box.drain(shop)
+        self.assertEqual(shop.calls, ["announce", "upload " + "N" * 16])
+        # Lost less than a week ago, Khayt would still know the file had it arrived.
+        item_id = self.failed(reason="gave-up", sliceId="S" * 16, lostAt=self.clock.t - 2 * day)
+        self.box.again(item_id)
+        shop = FakeShop(announce=[{"sliceId": "N" * 16}], upload=[{"state": "in-inbox"}],
+                        state=[ShopError(404, "unknown-slice")])
+        self.box.drain(shop)
+        self.assertEqual(shop.calls, ["state " + "S" * 16, "announce", "upload " + "N" * 16])
+
+    def test_send_again_starts_a_new_week_and_only_where_it_can_help(self):
+        item_id = self.failed(reason="gave-up")
+        self.clock.t += 30 * 24 * 3600
+        self.box.again(item_id)
+        self.assertEqual(self.box.step(FakeShop(announce=[OSError()]))["state"], "new")
+        for reason in ("wrong-kind", "too-large", "earlier-pairing", "file-gone", "device-revoked"):
+            self.assertFalse(self.box.again(self.failed(reason=reason)), reason)
+        item_id = self.failed(reason="gave-up")
+        os.remove(os.path.join(self.box.root, item_id, "Bracket_PLA.gcode"))
+        self.assertFalse(self.box.again(item_id), "its copy is gone")
+        self.assertFalse(self.box.again("no-such-item"))
 
     def test_a_refusal_it_cannot_fix_fails_with_the_reason(self):
         self.box.add(self.export)

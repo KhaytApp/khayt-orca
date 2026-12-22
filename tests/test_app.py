@@ -8,6 +8,7 @@ import pathlib
 import stat
 import sys
 import tempfile
+import time
 import unittest
 
 from khayt_orca import app, pairing, tab
@@ -41,6 +42,14 @@ class FakeShop:
     def unpair(self):
         self.calls.append("unpair")
 
+    self_answer = None
+
+    def whoami(self):
+        self.calls.append("self")
+        if isinstance(FakeShop.self_answer, BaseException):
+            raise FakeShop.self_answer
+        return FakeShop.self_answer or {"scopes": []}
+
     slice_states = []
 
     def slice_state(self, slice_id):
@@ -55,6 +64,7 @@ class ControllerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         FakeShop.calls, FakeShop.queue_answer, FakeShop.slice_states = [], None, []
+        FakeShop.self_answer = None
         self.c = app.Controller(os.path.join(self.tmp.name, "store"), shop_factory=FakeShop)
         self.c.paired = PAIRED
         self.c._save_paired(PAIRED)
@@ -110,7 +120,9 @@ class ControllerTests(unittest.TestCase):
         self.c.send(p, intent="quote")
         self.c.deliver()
         self.assertEqual(FakeShop.calls, ["announce", "upload"])
-        self.assertEqual(self.c.view()["sent"], [{"file": "Bracket_PLA.gcode", "state": "done", "reason": None,
+        row = self.c.view()["sent"][0]
+        self.assertEqual(row.pop("id"), self.c.outbox.items()[0]["id"])
+        self.assertEqual([row], [{"again": False, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
                                                   "shop": None}])
 
     def test_what_the_shop_did_with_a_sent_file_once_a_minute_until_settled(self):
@@ -354,6 +366,73 @@ class ControllerTests(unittest.TestCase):
             self.c.refresh_now()
         self.assertEqual(told, [1])
 
+    # -- 0.2.4: change address, send again, the missing step
+
+    def test_a_new_address_is_kept_only_once_khayt_proved_itself_there(self):
+        old = self.c.paired
+        for answer, why in ((ConnectionRefusedError(), "offline"),
+                            (ShopError(200, "unsigned-answer"), "other"), (ShopError(500, "unsigned-answer"), "other"),
+                            (ShopError(401, "device-unknown"), "other"), (ShopError(404, "refused"), "other"),
+                            (ShopError(403, "connectors-off"), "switched-off"),
+                            (ShopError(429, "rate"), "unsure"), (ShopError(401, "device-clock"), "unsure")):
+            FakeShop.self_answer = answer
+            self.assertEqual(self.c.move("http://192.0.2.35:3219"), why)
+            self.assertIs(self.c.paired, old)
+            self.assertEqual(self.c._load_paired(), old, "nothing saved")
+        self.assertEqual(set(FakeShop.calls), {"self"}, "one question, never a file")
+        FakeShop.self_answer = None
+        self.assertIsNone(self.c.move("http://192.0.2.35:3219"))
+        self.assertEqual(self.c.view()["address"], "192.0.2.35:3219")
+        kept = self.c._load_paired()
+        self.assertEqual((kept.base, kept.key, kept.device_id), ("http://192.0.2.35:3219", old.key, old.device_id))
+
+    def test_files_waiting_for_the_old_address_go_at_once(self):
+        p = os.path.join(self.tmp.name, "a.gcode")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        item = self.c.send(p)
+        self.c.outbox.mark(item["id"], reason="offline", nextAt=time.time() + 900)
+        self.assertEqual(self.c.deliver(), [])
+        self.c.move("http://192.0.2.35:3219")
+        self.c.deliver()
+        self.assertEqual(self.c.outbox.items()[0]["state"], "done")
+
+    def test_a_late_answer_from_the_old_address_does_not_unpair_the_new_one(self):
+        class Slow(FakeShop):
+            def queue(shop, etag=None):
+                self.c.move("http://192.0.2.35:3219")        # saved while this one was on its way
+                raise ShopError(401, "device-unknown")
+        self.c.shop_factory = Slow
+        self.c.refresh_queue()
+        self.assertEqual(self.c.view()["address"], "192.0.2.35:3219")
+
+    def test_send_again_shows_at_once_and_the_worker_sends(self):
+        p = os.path.join(self.tmp.name, "a.gcode")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        item = self.c.send(p)
+        self.c.outbox.mark(item["id"], state="failed", reason="inbox-full")
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["again"], row["state"]), (True, "failed"))
+        self.c.send_again(item["id"])
+        self.assertEqual(FakeShop.calls, [], "nothing on the tab's own thread")
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["again"], row["state"], row["reason"]), (False, "new", None))
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["announce", "upload"])
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+        self.c.outbox.mark(item["id"], state="failed", reason="inbox-full", pairing="dev_Another")
+        self.assertFalse(self.c.view()["sent"][0]["again"], "exported for another shop")
+        self.c.send_again(item["id"])
+        self.c.send_again(["not", "an", "id"])
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["announce", "upload"])
+
+    def test_the_missing_step_is_said_only_when_it_was_read(self):
+        for read, said in ((None, False), (False, False), (True, True)):
+            self.c.step_missing = read
+            self.assertIs(self.c.view()["noStep"], said)
+        self.c.paired = None
+        self.assertIs(self.c.view()["noStep"], False)
+
     def test_unpair_tells_the_mac_then_forgets(self):
         self.c.forget_pairing()
         self.assertEqual(FakeShop.calls, ["unpair"])
@@ -592,12 +671,42 @@ class TabScript(unittest.TestCase):
             for key, word in words.items():
                 self.assertIn(key + ": '" + word + "'", block, lang + " " + key)
 
+    def test_the_024_additions(self):
+        # Figma page 20, S1 (474:277 / 474:363) and S2 (474:449 / 474:546).
+        js = tab.HTML.split("<script>")[1].split("</script>")[0]
+        out = json.loads(subprocess.run(["node", str(pathlib.Path(__file__).parent / "tab_smoke.js")], input=js,
+                                        capture_output=True, text=True, encoding="utf-8", check=True,
+                                        env={**os.environ, "TZ": "UTC"}).stdout)
+        en, ar = out["en"]["new024"], out["ar"]["new024"]
+        self.assertEqual(en["step"], {"unread": True, "there": True, "missing": False, "unpaired": True})
+        self.assertEqual(en["sent"], ["a.gcode / Not sent · the shop's inbox is full | Send again",
+                                      "b.gcode / Not sent · the shop may already have had this file | Send again"])
+        self.assertEqual(ar["sent"][0], "a.gcode / لم يُرسَل · صندوق المتجر ممتلئ | أرسل مرة أخرى")
+        self.assertEqual(en["pressed"], [{"type": "again", "id": "i1"}])
+        self.assertEqual((en["version"], ar["version"]), ("Version 0.2.4", "الإصدار \u20660.2.4\u2069"))
+        self.assertEqual(en["polled"], [{"type": "step"}], "looks at the preset only while paired and in view")
+        m = en["move"]
+        self.assertEqual(m["opened"], {"shown": True, "value": "192.0.2.20:3219", "why": None, "save": "Save", "busy": False})
+        self.assertEqual(m["posted"], [{"type": "move", "address": "192.0.2.35:3219"}], "Save twice asks once")
+        self.assertEqual(m["asking"]["save"], "Checking…")
+        self.assertEqual(m["refused"], {"shown": True, "value": "192.0.2.35:3219", "save": "Save", "busy": False,
+                                        "why": "That isn't the Khayt this computer is paired with. The old address is kept."})
+        self.assertEqual(m["redrawn"], m["refused"], "a new view closes nothing and overwrites nothing")
+        self.assertFalse(m["moved"]["shown"])
+        self.assertEqual(ar["move"]["refused"]["why"], "هذا ليس خيط الذي اقترن به هذا الجهاز. بقي العنوان السابق.")
+
+    def test_the_step_named_in_the_notice_is_the_one_orca_lists(self):
+        with open(os.path.join(os.path.dirname(app.__file__), "plugin.py"), encoding="utf-8") as f:
+            name = f.read().split('\nSTEP = "')[1].split('"')[0]
+        self.assertIn("const STEP_NAME = '" + name + "';", tab.HTML)
+        self.assertIn("“" + name + "”", tab.HTML)
+
     def test_every_english_word_has_an_arabic_one(self):
         # Dec 10 Arabic run: new strings (the queue's "not yet a job", "about … each") must
         # never fall back to nothing in Arabic. Same keys, nested, and the same kind (text or
         # a function), so a word added in English alone fails here.
         js = tab.HTML.split("<script>")[1].split("</script>")[0]
-        words = js[js.index("const WORDS = "):js.index("\n};\n", js.index("const WORDS = ")) + 3]
+        words = js[js.index("const STEP_NAME = "):js.index("\n};\n", js.index("const WORDS = ")) + 3]
         probe = words + """
 const shape = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, typeof o[k] === 'object' ? shape(o[k]) : typeof o[k]]));
 process.stdout.write(JSON.stringify({en: shape(WORDS.en), ar: shape(WORDS.ar)}));"""

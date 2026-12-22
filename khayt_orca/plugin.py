@@ -58,9 +58,24 @@ def _failed(message: str):
         return orca.ExecutionResult.skipped(message=message)
 
 
+STEP = "Khayt: send to inbox"
+
+
+def _step_missing():
+    """Whether the process preset in use lacks this plugin's step: True or False, or None when
+    OrcaSlicer cannot say (then the tab says nothing). Reads one value, changes nothing. Call
+    it on Orca's main thread. `slicing_pipeline_plugin` holds the steps' names
+    (PluginHostPresets.cpp and PluginHooks.cpp, v2.5.1 to v2.5.4)."""
+    try:
+        value = orca.host.preset_bundle().current_process_preset().config_value("slicing_pipeline_plugin")
+    except Exception:  # noqa: BLE001 - an OrcaSlicer without it, or with nothing open yet
+        return None
+    return STEP not in value if isinstance(value, str) else None
+
+
 class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
     def get_name(self):
-        return "Khayt: send to inbox"
+        return STEP
 
     def execute(self, ctx):
         try:
@@ -110,10 +125,18 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         kind = data["type"]
         if kind == "ready":
             _Tab.visible = True
+            c.step_missing = _step_missing()
             self._push()
+        elif kind == "step":
+            # Every few seconds while the tab is in view: the preset may have changed.
+            missing = _step_missing()
+            if missing != c.step_missing:
+                c.step_missing = missing
+                self._push()
         elif kind == "hidden":
             _Tab.visible = False
         elif kind == "refresh":
+            c.step_missing = _step_missing()
             threading.Thread(target=c.refresh_now, daemon=True).start()
         elif kind == "pair":
             # Here, on Orca's main thread, so Orca can ask about this host once
@@ -143,6 +166,32 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
                 except Exception:  # noqa: BLE001 - the Pair button must come back
                     self.post_message({"type": "pair-failed", "reason": "bad-answer"})
             threading.Thread(target=run, daemon=True).start()
+        elif kind == "again":
+            c.send_again(data.get("id"))
+        elif kind == "move":
+            # As for pairing: Orca's question about the new address belongs on this thread.
+            try:
+                base = pairing.shop_address(data.get("address"))
+                pairing.reach(base)
+            except PermissionError:
+                self.post_message({"type": "move-failed", "reason": "permission"})
+                return
+            except ValueError:
+                self.post_message({"type": "move-failed", "reason": "address"})
+                return
+            except OSError:
+                self.post_message({"type": "move-failed", "reason": "offline"})
+                return
+
+            def move():
+                try:
+                    why = c.move(base)
+                except Exception:  # noqa: BLE001 - the Save button must come back
+                    why = "unsure"
+                self.post_message({"type": "move-failed", "reason": why} if why else {"type": "moved"})
+                if not why:
+                    c.refresh_now()
+            threading.Thread(target=move, daemon=True).start()
         elif kind == "qty":
             # The page waits 600 ms after the last click before it says so.
             threading.Thread(target=c.ask_price, args=(data.get("qty"),), daemon=True).start()

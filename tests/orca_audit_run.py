@@ -107,7 +107,7 @@ class FakeShop:
         pass
 
     def slice_state(self, slice_id):
-        return {"state": "in-inbox"}
+        return "in-inbox"
 
     def whoami(self):
         return {"scopes": ["slices:send", "queue:read", "price:read", "cost:read"]}
@@ -257,6 +257,12 @@ def work():
         c.refresh_queue()
         c.refresh_sent()
         c.view()
+    # "Send again" and "Change address" (the question for the new host is asked on the click).
+    first = c.outbox.items()[0]
+    c.outbox.mark(first["id"], state="failed", reason="gave-up")
+    c.send_again(first["id"])
+    c.deliver()
+    assert c.move("http://127.0.0.1:2") is None
     # Deleting the plugin's own old copy (the worker does it) asks nothing either.
     old = c.outbox.items()[0]
     copy = os.path.join(c.outbox.root, old["id"], old["file"])

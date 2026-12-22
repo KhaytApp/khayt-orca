@@ -196,5 +196,19 @@ def fake_orca():
         def post_message(self, data):
             # What the page receives: the JSON Orca made of `data`.
             self.sent = getattr(self, "sent", []) + [json.loads(json.dumps(_to_json(data)))]
+
+    # orca.host (host/PluginHostApp.cpp, PluginHostPresets.cpp): only what this plugin reads.
+    # config_value gives the option's text as Orca saves it, None for a key it does not have.
+    class Preset:
+        def config_value(self, key):
+            if not isinstance(key, str):
+                raise TypeError("config_value(): incompatible function arguments")
+            return o.process_preset.get(key)
+
+    class PresetBundle:
+        def current_process_preset(self):
+            return Preset()
+    o.process_preset = {}
+    o.host = types.SimpleNamespace(preset_bundle=PresetBundle)
     o.pages = types.SimpleNamespace(PagesPluginCapabilityBase=PagesBase)
     return o

@@ -25,6 +25,9 @@ select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px 
 .card h2{font-size:13px;margin:0;padding:10px 14px;border-bottom:1px solid var(--line)}
 .row{display:flex;gap:10px;padding:8px 14px;border-top:1px solid var(--line)} .row:first-of-type{border-top:0}
 .row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 0.2.4 (page 20, S1–S2, 474:277…474:546): the notice, "Send again", "Change address" */
+.card h2.warn{color:var(--warn)} .two{flex:1;min-width:0} .two .mono{overflow-wrap:anywhere} .row.mid{align-items:center}
+#moveRow input{flex:1;min-width:0;width:auto} #actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px} #version{margin-inline-start:auto;font-size:12px}
 .muted{color:var(--t2)} .warn{color:var(--warn)} .mono{font-family:ui-monospace,Menlo,monospace}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap;color:var(--brand);background:var(--wash)}
 .chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -50,6 +53,13 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
   <label class="vh" for="lang" data-w="language"></label><select id="lang"></select></div>
 <p class="warn" id="problem" hidden></p>
 
+<div class="card" id="stepCard" hidden><h2 class="warn" data-w="noStep"></h2><div class="row"><div class="muted" data-w="noStepHow"></div></div></div>
+
+<div class="card" id="moveCard" hidden><h2 data-w="moveTitle"></h2><div class="row"><div class="muted" data-w="moveHow"></div></div>
+  <div class="row mid" id="moveRow"><label class="vh" for="newAddr" data-w="moveTitle"></label><input id="newAddr" dir="ltr" autocomplete="off" spellcheck="false">
+    <button class="primary" id="moveSave" data-w="save"></button><button id="moveCancel" data-w="cancel"></button></div>
+  <div class="row" id="moveWhyRow" hidden><div class="warn" id="moveWhy" role="alert"></div></div></div>
+
 <div class="card" id="priceCard" hidden><div class="phead"><b data-w="plate"></b><span class="muted" id="qtyLabel" data-w="qtyLabel"></span>
   <span class="stepper" id="stepper" dir="ltr"><button id="qMinus" aria-label="−">−</button><span id="qty">1</span><button id="qPlus" aria-label="+">+</button></span></div>
   <div id="priceBody"></div><p class="foot muted" id="priceFoot" hidden></p></div>
@@ -63,10 +73,12 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 <div class="card" id="queueCard" hidden><h2><span data-w="queue"></span> <span class="muted" id="inbox"></span></h2><div id="jobs"></div></div>
 <div class="card" id="machinesCard" hidden><h2 data-w="machines"></h2><div id="machines"></div></div>
 <div class="card" id="sentCard" hidden><h2 data-w="sent"></h2><div id="sent"></div></div>
-<p id="actions" hidden><button id="refresh" data-w="refresh"></button> <button id="unpair" data-w="unpair"></button></p>
+<p id="actions" hidden><button id="refresh" data-w="refresh"></button><button id="move" data-w="move"></button><button id="unpair" data-w="unpair"></button>
+  <span class="muted" id="version"></span></p>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const STEP_NAME = 'Khayt: send to inbox';
 const WORDS = {
   en: {language: 'Language', auto: 'Auto', self: 'English', brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
     pairHow: 'In Khayt, open Connected apps, turn on Accept files from slicers and click Pair a slicer, then enter the address it shows.', pair: 'Pair',
@@ -74,7 +86,8 @@ const WORDS = {
     machines: 'Machines', sent: 'Sent from this computer', refresh: 'Refresh', unpair: 'Unpair',
     refreshing: 'Refreshing…', updated: (t) => 'updated ' + t, stale: (t) => "Couldn't reach Khayt · showing " + t,
     why: {'wrong-kind': 'not a G-code file', 'too-large': "too large for the shop's inbox", 'inbox-full': "the shop's inbox is full",
-      'hash-mismatch': 'arrived damaged; send it again', 'gave-up': "Khayt didn't answer; send it again",
+      'hash-mismatch': 'arrived damaged', 'gave-up': "Khayt didn't answer",
+      'maybe-there': 'the shop may already have had this file',
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
     // A file only goes to the shop it was exported for (a whole sentence: it says what to do).
@@ -90,8 +103,18 @@ const WORDS = {
     // Keyed on the server's reason, never its English: each Khayt app names its own place for the switch.
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
-    held: 'Waiting: Khayt is not taking files from slicers',
-    new: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
+    held: 'Waiting: Khayt is not taking files from slicers', again: 'Send again',
+    noStep: 'Not sending: this process preset has no Khayt step',
+    noStepHow: 'In Process ▸ Others (Advanced on), under Slicing Pipeline Plugin, click Add plugin and pick “Khayt: send to inbox”. Save the preset to keep it.',
+    move: 'Change address', moveTitle: "Khayt's address", save: 'Save', cancel: 'Cancel', saving: 'Checking…', version: (v) => 'Version ' + v,
+    moveHow: 'If the computer running Khayt has a new address, enter the one Khayt shows in Connected apps. You stay paired.',
+    moveWhy: {offline: 'No answer from Khayt at that address. The old address is kept.',
+      other: "That isn't the Khayt this computer is paired with. The old address is kept.",
+      address: 'Type the address Khayt shows, like 192.0.2.20:3219.',
+      permission: 'OrcaSlicer needs your OK to reach that address. Allow it, then click Save again.',
+      'switched-off': 'Khayt is not taking files from slicers right now, so the address could not be checked. The old address is kept.',
+      unsure: 'The address could not be checked just now. The old address is kept. Try again.'},
+    new: 'Waiting to send', asking: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
     sameAs: (f) => 'Same file as ' + f + ', already in the inbox',
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
     'earlier-pairing': 'Sent under an earlier pairing',
@@ -114,7 +137,8 @@ const WORDS = {
     machines: 'الآلات', sent: 'المُرسَل من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
     refreshing: 'جارٍ التحديث…', updated: (t) => 'حُدّث ' + t, stale: (t) => 'تعذّر الوصول إلى خيط · المعروض من ' + t,
     why: {'wrong-kind': 'ليس ملف G-code', 'too-large': 'أكبر مما يقبله صندوق المتجر', 'inbox-full': 'صندوق المتجر ممتلئ',
-      'hash-mismatch': 'وصل تالفًا، أرسله مرة أخرى', 'gave-up': 'لم يردّ خيط، أرسله مرة أخرى',
+      'hash-mismatch': 'وصل تالفًا', 'gave-up': 'لم يردّ خيط',
+      'maybe-there': 'ربما وصل هذا الملف إلى المتجر من قبل',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
     'earlier-pairing-unsent': 'لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.',
@@ -130,8 +154,19 @@ const WORDS = {
     pair_address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
-    held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن',
-    new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
+    held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
+    // The step's own name is what OrcaSlicer lists, in English: STEP_NAME keeps it one piece.
+    noStep: 'لا يُرسَل شيء: إعداد العملية هذا ليس فيه خطوة خيط',
+    noStepHow: 'في \u2066Process ▸ Others\u2069 (مع تفعيل Advanced)، تحت Slicing Pipeline Plugin، اضغط Add plugin واختر \u2066' + STEP_NAME + '\u2069. احفظ الإعداد ليبقى.',
+    move: 'تغيير العنوان', moveTitle: 'عنوان خيط', save: 'حفظ', cancel: 'إلغاء', saving: 'جارٍ التحقّق…', version: (v) => 'الإصدار ' + v,
+    moveHow: 'إن تغيّر عنوان الحاسوب الذي يعمل عليه خيط، فأدخل العنوان الذي يعرضه خيط في «التطبيقات المتصلة». يبقى الإقران كما هو.',
+    moveWhy: {offline: 'لم يردّ خيط على هذا العنوان. بقي العنوان السابق.',
+      other: 'هذا ليس خيط الذي اقترن به هذا الجهاز. بقي العنوان السابق.',
+      address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
+      permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى هذا العنوان. اسمح بذلك ثم اضغط «حفظ» مرة أخرى.',
+      'switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن، فتعذّر التحقّق من العنوان. بقي العنوان السابق.',
+      unsure: 'تعذّر التحقّق من العنوان الآن. بقي العنوان السابق. حاول مرة أخرى.'},
+    new: 'بانتظار الإرسال', asking: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
     sameAs: (f) => 'مطابق لـ ' + ltr(f) + '، وهو في الصندوق بالفعل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
     'earlier-pairing': 'أُرسل في إقران سابق',
@@ -166,12 +201,28 @@ function speak(c) {
   document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   for (const el of document.querySelectorAll('[data-w]')) el.textContent = W[el.dataset.w];
   options[0].textContent = W.auto + ' · ' + WORDS[system()].self; options[0].lang = lang;
-  $('lang').value = choice;
+  $('lang').value = choice; sayMove();
   if (lastView) draw(lastView);
 }
 
-function row(parent, cells) {
-  const r = document.createElement('div'); r.className = 'row';
+// "Change address": the card stays open until the new address is saved or it is cancelled.
+let moveWhy = null, saving = false;
+function sayMove() {
+  $('moveWhyRow').hidden = !moveWhy; $('moveWhy').textContent = moveWhy ? (W.moveWhy[moveWhy] || W.moveWhy.unsure) : '';
+  $('moveSave').disabled = saving; $('moveSave').textContent = saving ? W.saving : W.save;
+}
+function openMove(open) {
+  $('moveCard').hidden = !open; moveWhy = null; saving = false; sayMove();
+  if (open) { $('newAddr').value = (lastView && lastView.address) || ''; $('newAddr').focus(); }
+}
+function saveMove() {
+  if (saving) return;
+  saving = true; moveWhy = null; sayMove();
+  orca.postMessage({type: 'move', address: $('newAddr').value});
+}
+
+function row(parent, cells, cls) {
+  const r = document.createElement('div'); r.className = 'row' + (cls ? ' ' + cls : '');
   for (const cell of cells) {
     if (cell && cell.nodeType) { r.appendChild(cell); continue; }
     const [text, cls] = cell;
@@ -242,6 +293,9 @@ function draw(v) {
   // The plugin's saved choice, unless the person just chose another one that it has not saved yet.
   if (wanted) { if (v.lang === wanted) wanted = null; } else if (v.lang && known(v.lang) !== choice) return speak(v.lang);
   drawPrice(v);
+  $('stepCard').hidden = !(v.paired && v.noStep === true);
+  if (!v.paired) openMove(false);
+  $('version').textContent = v.version ? W.version(ltr(v.version)) : '';
   $('pairCard').hidden = v.paired; $('actions').hidden = !v.paired;
   $('queueCard').hidden = !v.paired; $('machinesCard').hidden = !v.paired || !v.machines.length;
   $('sentCard').hidden = !v.sent.length;
@@ -276,22 +330,38 @@ function draw(v) {
     const failed = s.state === 'failed';
     const why = failed ? (W.why[s.reason] || W.why.other) : '';
     const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
-    row($('sent'), [[s.file, 'grow mono'], [line, failed ? 'warn' : 'muted']]);
+    const cls = failed ? 'warn' : 'muted';
+    if (!s.again && said !== W.held) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
+    // Two lines: the file over why it waits, and "Send again" where that can help.
+    const two = document.createElement('div'); two.className = 'two';
+    for (const [text, c] of [[s.file, 'mono'], [line, cls]]) {
+      const d = document.createElement('div'); d.className = c; d.textContent = text; two.appendChild(d);
+    }
+    if (!s.again) { row($('sent'), [two]); continue; }
+    const b = document.createElement('button'); b.textContent = W.again;
+    b.onclick = () => { b.disabled = true; orca.postMessage({type: 'again', id: s.id}); };
+    row($('sent'), [two, b], 'mid');
   }
 }
 orca.onMessage((m) => {
   if (m.type === 'view') draw(m.view);
   if (m.type === 'check') { $('checkRow').hidden = false; $('check').textContent = m.check; }
   if (m.type === 'paired' || m.type === 'pair-failed') { $('checkRow').hidden = true; $('pairBtn').disabled = false; }
+  if (m.type === 'moved') openMove(false);
+  if (m.type === 'move-failed') { saving = false; moveWhy = m.reason; sayMove(); }
   if (m.type === 'pair-failed') { $('problem').hidden = false; $('problem').textContent = W['pair_' + m.reason] || (W.pairing + m.reason); }
 });
 $('pairBtn').onclick = () => { $('pairBtn').disabled = true; orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'}); };
 $('refresh').onclick = () => { $('refresh').disabled = true; $('refresh').textContent = W.refreshing; orca.postMessage({type: 'refresh'}); };
 $('unpair').onclick = () => orca.postMessage({type: 'unpair'});
+$('move').onclick = () => openMove(true); $('moveCancel').onclick = () => openMove(false);
+$('moveSave').onclick = saveMove; $('newAddr').onkeydown = (e) => { if (e.key === 'Enter') saveMove(); };
 $('lang').onchange = () => { wanted = $('lang').value; speak(wanted); orca.postMessage({type: 'lang', lang: wanted}); };
 $('qMinus').onclick = () => step(-1); $('qPlus').onclick = () => step(1);
 speak(SAVED);
 document.addEventListener('visibilitychange', () => orca.postMessage({type: document.hidden ? 'hidden' : 'ready'}));
+// The process preset can change while the tab is in view: the plugin looks again, and answers only if it did.
+setInterval(() => { if (!document.hidden && lastView && lastView.paired) orca.postMessage({type: 'step'}); }, 5000);
 orca.postMessage({type: 'ready'});
 </script></body></html>
 """

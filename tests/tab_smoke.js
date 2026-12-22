@@ -5,8 +5,8 @@ const src = fs.readFileSync(0, 'utf8');
 function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
-    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel'];
+    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() {}, onclick: null });
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version'];
   for (const id of ids) els[id] = mk(id);
   const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
   const wEls = Object.keys(wkeys).map((k) => ({ dataset: { w: k }, textContent: '' }));
@@ -20,8 +20,9 @@ function run(lang, saved) {
   const timers = [];
   const fakeSetTimeout = (fn) => { timers.push(fn); return timers.length; };
   const fakeClearTimeout = (i) => { if (i) timers[i - 1] = null; };
+  let every;
   const page = saved ? src.replace("const SAVED = 'auto';", "const SAVED = '" + saved + "';") : src;
-  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', page)(ctx.document, ctx.navigator, ctx.orca, fakeSetTimeout, fakeClearTimeout);
+  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', 'setInterval', page)(ctx.document, ctx.navigator, ctx.orca, fakeSetTimeout, fakeClearTimeout, (fn) => { every = fn; });
   const firstPosted = posted[0];
   // The price card, one state at a time (sample figures only).
   const base = { paired: true, shop: 'Sample Print Shop', jobs: [], more: 0, machines: [], inboxWaiting: 0, sent: [], problem: null, updatedAt: null };
@@ -87,22 +88,52 @@ function run(lang, saved) {
     more: 3, machines: [{ name: 'U1-01', state: 'active' }], inboxWaiting: 2,
     sent: [{ file: 'h.gcode', state: 'new', reason: 'connectors-off', shop: null }, { file: 'x.gcode', state: 'failed', reason: 'earlier-pairing', shop: null }, { file: 'y.gcode', state: 'done', reason: null, shop: 'earlier-pairing' }, { file: 'z.gcode', state: 'done', reason: null, shop: 'in-inbox', sameAs: 'a.gcode' }, { file: 'a.gcode', state: 'done', reason: null, shop: 'left-inbox' }, { file: 'b.gcode', state: 'failed', reason: 'wrong-kind', shop: null }, { file: 'c.gcode', state: 'failed', reason: 'weird-new-code', shop: null }], problem: null, updatedAt: Date.UTC(2026, 10, 19, 11, 2) } });
   handler({ type: 'check', check: '418 207' });
-  return { fresh, stale, chipClass: els.jobs.children[0].children[3].className, dir: ctx.document.documentElement.dir || 'ltr', first: firstPosted, tagline: wEls[0].textContent,
-    sent: els.sent.children.map((r) => r.children.map((c) => c.textContent).join(' | ')),
-    price, emptyQueue, jobs: els.jobs.children.map((r) => r.children.map((c) => c.textContent).join(' | ')), check: els.check.textContent };
+  const cell = (c) => c.children.length ? c.children.map((d) => d.textContent).join(' / ') : c.textContent;
+  const rows = () => els.sent.children.map((r) => r.children.map(cell).join(' | '));
+  const sentBefore = els.sent.children.map((r) => r.children.map((c) => c.children.length ? c.children.map((d) => d.textContent).join(' | ') : c.textContent).join(' | '));
+  // 0.2.4: the missing step, "Send again", the version, "Change address".
+  const chip0 = els.jobs.children[0].children[3].className, inbox0 = els.jobs.children.map((r) => r.children.map((c) => c.textContent).join(' | '));
+  const new024 = (() => {
+    const v = { ...base, address: '192.0.2.20:3219', version: '0.2.4', noStep: false,
+      sent: [{ id: 'i2', file: 'b.gcode', state: 'failed', reason: 'maybe-there', shop: null, again: true },
+        { id: 'i1', file: 'a.gcode', state: 'failed', reason: 'inbox-full', shop: null, again: true }] };
+    const view = (more) => handler({ type: 'view', view: { ...v, ...more } });
+    const out = { step: {} };
+    view({ noStep: undefined }); out.step.unread = els.stepCard.hidden;
+    view(); out.step.there = els.stepCard.hidden;
+    view({ noStep: true }); out.step.missing = els.stepCard.hidden;
+    view({ noStep: true, paired: false }); out.step.unpaired = els.stepCard.hidden;
+    posted.length = 0; every();                       // not paired: not asked
+    view(); every(); out.polled = posted.slice(); posted.length = 0;
+    out.sent = rows(); out.version = els.version.textContent;
+    els.sent.children[0].children[1].onclick(); out.pressed = posted.slice(); posted.length = 0;
+    const now = () => ({ shown: !els.moveCard.hidden, value: els.newAddr.value, save: els.moveSave.textContent, busy: els.moveSave.disabled,
+      why: els.moveWhyRow.hidden ? null : els.moveWhy.textContent });
+    const m = out.move = {};
+    els.move.onclick(); m.opened = now();
+    els.newAddr.value = '192.0.2.35:3219'; els.moveSave.onclick(); els.newAddr.onkeydown({ key: 'Enter' });
+    m.asking = now(); m.posted = posted.slice();
+    handler({ type: 'move-failed', reason: 'other' }); m.refused = now();
+    view(); m.redrawn = now();
+    els.moveSave.onclick(); handler({ type: 'moved' }); m.moved = now();
+    return out;
+  })();
+  return { fresh, stale, chipClass: chip0, dir: ctx.document.documentElement.dir || 'ltr', first: firstPosted, tagline: wEls[0].textContent,
+    sent: sentBefore, new024,
+    price, emptyQueue, jobs: inbox0, check: els.check.textContent };
 }
 // The language choice (Figma page 20, L1–L3), on a system in English.
 function choose() {
   const doc = {}; const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [], value: '',
-    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel'];
+    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() {}, onclick: null });
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version'];
   for (const id of ids) els[id] = mk(id);
   const wEls = ['language', 'tagline', 'queue'].map((k) => ({ dataset: { w: k }, textContent: '' }));
   let handler; const posted = [];
-  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', src)(
+  new Function('document', 'navigator', 'orca', 'setTimeout', 'clearTimeout', 'setInterval', src)(
     { getElementById: (id) => els[id], createElement: () => mk('x'), querySelectorAll: () => wEls, documentElement: doc, addEventListener() {}, hidden: false },
-    { language: 'en-US' }, { onMessage: (cb) => { handler = cb; }, postMessage: (m) => posted.push(m) }, () => 0, () => {});
+    { language: 'en-US' }, { onMessage: (cb) => { handler = cb; }, postMessage: (m) => posted.push(m) }, () => 0, () => {}, () => {});
   const view = (lang) => ({ paired: true, shop: 'Sample Print Shop', jobs: [{ number: 'J-1001', stage: 'printing', machine: 'U1-01', file: 'a.gcode' }],
     more: 0, machines: [], inboxWaiting: 0, sent: [], problem: null, updatedAt: null, price: null, lang });
   const snap = () => ({ dir: doc.dir, lang: doc.lang, value: els.lang.value, words: wEls.map((e) => e.textContent),

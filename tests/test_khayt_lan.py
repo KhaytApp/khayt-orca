@@ -327,5 +327,59 @@ class KhaytLanRepair(unittest.TestCase):
         self.assertIsNone(c.outbox.items()[1]["sliceId"], "nothing reserved at the new pairing")
 
 
+@unittest.skipIf(_ready(), _ready() or "")
+class KhaytLan024(unittest.TestCase):
+    """0.2.4 against Khayt's own server: "Change address" and "Send again"."""
+    setUpClass = classmethod(KhaytLanServer.setUpClass.__func__)
+    _stop_server = classmethod(KhaytLanServer._stop_server.__func__)
+    cmd = classmethod(KhaytLanServer.cmd.__func__)
+
+    def test_only_the_paired_khayt_is_accepted_at_a_new_address(self):
+        c = self.controller
+        old = c.paired
+
+        class Another(unittest.TestCase):           # a second Khayt, paired with another computer
+            setUpClass = classmethod(KhaytLanServer.setUpClass.__func__)
+            _stop_server = classmethod(KhaytLanServer._stop_server.__func__)
+            cmd = classmethod(KhaytLanServer.cmd.__func__)
+        Another.setUpClass()
+        self.addCleanup(Another.doClassCleanups)
+        self.assertEqual(c.move(Another.base), "other")
+        self.assertIs(c.paired, old)
+        same = self.base.replace("127.0.0.1", "localhost")      # the paired one, by another address
+        self.assertIsNone(c.move(same))
+        self.assertEqual(c._load_paired().base, same)
+        self.assertIn("scopes", c.shop().whoami())
+
+    def test_a_file_whose_answer_was_lost_is_in_the_inbox_once(self):
+        c = self.controller
+        path = os.path.join(self.tmp, "Lost_answer.gcode")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("; khayt-orca 0.2.4 lost answer\nG28\nG1 X30 Y30\n")
+
+        def in_khayt():                             # the files on Khayt's side, by name
+            return [n for _, _, names in os.walk(os.path.join(self.tmp, "khayt")) for n in names
+                    if n.startswith("Lost_answer") and n.endswith(".gcode")]
+
+        class Loses(transport.Shop):
+            def upload(self, *a):
+                super().upload(*a)                  # Khayt has it now
+                raise ConnectionResetError()        # and its answer never comes
+        c.shop_factory = Loses
+        self.addCleanup(setattr, c, "shop_factory", transport.Shop)
+        item_id = c.send(path)["id"]
+        c.deliver()
+        item = [i for i in c.outbox.items() if i["id"] == item_id][0]
+        self.assertEqual((item["state"], item["reason"]), ("announced", "offline"))
+        self.assertEqual(len(in_khayt()), 1, "the premise: Khayt filed it")
+        c.shop_factory = transport.Shop
+        c.outbox.mark(item_id, state="failed", reason="gave-up")
+        c.send_again(item_id)
+        c.deliver()
+        item = [i for i in c.outbox.items() if i["id"] == item_id][0]
+        self.assertEqual((item["state"], item.get("macState")), ("done", "in-inbox"))
+        self.assertEqual(len(in_khayt()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

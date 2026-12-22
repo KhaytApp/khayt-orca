@@ -45,6 +45,14 @@ slicer.
   starts a print. A file only goes to the shop it was exported for: one still waiting when
   you pair again is not sent (export it again to send it to the new shop), and files sent
   under an earlier pairing say so instead of asking the new one.
+- **Says when nothing would be sent.** If the process preset in use has no *Khayt: send to
+  inbox* step, the tab says so and where to add it. It reads the preset and never changes it.
+- **Send again** on a file that was not sent, where trying again can help. If Khayt may already
+  have the file, the plugin asks it first; if Khayt can no longer tell, the row says so before
+  anything is sent.
+- **Change address** when the computer running Khayt gets a new one, without pairing again. The
+  new address is kept only after Khayt there proves it holds this pairing's key. No file goes
+  there before that, and the key is never sent.
 - **Shows the shop's queue**: each open job's number, stage and machine, and the name of a file
   you sent for it. Never a job title, customer or note: the Mac does not send them.
 - **Shows the shop's price for the plate you just exported, only if the shop allows it.** Prices
