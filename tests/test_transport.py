@@ -53,6 +53,8 @@ class RouteVectors(unittest.TestCase):
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"] + 1, body, c["mac"]))
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body + b"x", c["mac"]))
                 self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body, None))
+                # Anyone can answer: a header compare_digest cannot take is a wrong one, not a crash.
+                self.assertFalse(transport.reply_is_signed(key, c["nonce"], c["status"], body, "m\xe9\u062e"))
 
     def test_seal_key_and_aad(self):
         for c in self.v["seal"]:

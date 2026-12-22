@@ -55,6 +55,7 @@ class Outbox:
     def __init__(self, root: str, clock: Callable[[], float] = time.time):
         self.root = root
         self.clock = clock
+        self._broken = {}                       # id → (times, not before): its step could not be finished
         os.makedirs(root, exist_ok=True)
 
     # -- items ----------------------------------------------------------------
@@ -208,7 +209,7 @@ class Outbox:
     def due(self) -> Optional[dict]:
         now = self.clock()
         for item in self.items():
-            if item["state"] in WAITING and item["nextAt"] <= now:
+            if item["state"] in WAITING and max(item["nextAt"], self._broken.get(item["id"], (0, 0))[1]) <= now:
                 return item
         return None
 
@@ -235,10 +236,22 @@ class Outbox:
              heard: Callable[[Exception], None] = lambda e: None) -> Optional[dict]:
         """Move the next due item one step on. Returns it, or None when nothing is due.
         `prove` runs before anything about the file is sent, and raises unless the shop at
-        this address has proved itself; `heard` is told of every failure."""
+        this address has proved itself; `heard` is told of every failure.
+        A step that ends in something unforeseen, or cannot be saved (a full disk), raises; that
+        item then waits as well (in memory), so it is not repeated at once or in the others' way."""
         item = self.due()
         if item is None:
             return None
+        try:
+            self._step(item, shop, prove, heard)
+        except Exception:
+            times = self._broken.get(item["id"], (0, 0))[0]
+            self._broken[item["id"]] = (times + 1, self.clock() + BACKOFF[min(times, len(BACKOFF) - 1)])
+            raise
+        self._broken.pop(item["id"], None)
+        return item
+
+    def _step(self, item: dict, shop, prove, heard) -> None:
         path = os.path.join(self._dir(item["id"]), item["file"])
         try:
             prove()
@@ -292,7 +305,6 @@ class Outbox:
         if item["state"] == "done":
             item["doneAt"] = self.clock()
         self._save(item)
-        return item
 
     def drain(self, shop, limit: int = 20, **checks) -> List[dict]:
         """Steps until nothing is due (or `limit` steps): what the worker thread runs."""
