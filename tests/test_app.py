@@ -796,6 +796,13 @@ class TabScript(unittest.TestCase):
         self.assertEqual((s["unpair"], s["moveOpen"], s["after"]), ([{"type": "unpair"}], True, [True, False, False]))
         self.assertEqual((s["fresh"], ar["stranger"]["fresh"]),
                          ("Not connected to your shop · showing 11:02", "غير متصل بمتجرك · المعروض من 11:02"))
+        self.assertEqual(en["waits"][:6], ["d.gcode / Waiting: " + w for w in (
+            "too large for the shop's inbox", "the shop's inbox is full", "not a G-code file",
+            "this computer's clock and Khayt's don't match", "couldn't check that the answer came from your shop",
+            "Khayt didn't take it yet, trying again")])
+        for row in en["waits"][6:]:
+            self.assertNotIn("Waiting:", row)
+        self.assertEqual(ar["waits"][0], "d.gcode / بانتظار الإرسال: أكبر مما يقبله صندوق المتجر")
         u = en["unpair"]                    # asks first only while files wait (S4)
         self.assertEqual(u["words"][:2], ["One file is still waiting and won't be sent.", "2 files are still waiting and won't be sent."])
         self.assertEqual(ar["unpair"]["words"], ["ما زال ملف واحد بانتظار الإرسال، ولن يُرسَل.", "ما زال ملفان بانتظار الإرسال، ولن يُرسَلا.",

@@ -96,6 +96,9 @@ const WORDS = {
       'maybe-there': 'the shop may already have had this file',
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
+    // Refused, but not provably by the shop, so the file waits: the row still says why.
+    waitWhy: (r) => 'Waiting: ' + r, whyWait: {'device-clock': "this computer's clock and Khayt's don't match",
+      'unsigned-answer': "couldn't check that the answer came from your shop", other: "Khayt didn't take it yet, trying again"},
     // A file only goes to the shop it was exported for (a whole sentence: it says what to do).
     'earlier-pairing-unsent': 'Not sent: exported while paired with another shop. Export again to send it here.',
     inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.',
@@ -154,6 +157,8 @@ const WORDS = {
       'maybe-there': 'ربما وصل هذا الملف إلى المتجر من قبل',
       'unknown-slice': 'لم يعد المتجر ينتظر هذا الملف', 'not-awaiting-file': 'لم يعد المتجر ينتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
+    waitWhy: (r) => 'بانتظار الإرسال: ' + r, whyWait: {'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط',
+      'unsigned-answer': 'تعذّر التحقق من أن الرد من متجرك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة'},
     'earlier-pairing-unsent': 'لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.',
     inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.',
     // Arabic counts: one, two (dual), 3–10 (plural), 11 and up (singular accusative).
@@ -347,8 +352,13 @@ function draw(v) {
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
   for (const s of v.sent.slice().reverse()) {
+    const quiet = [null, undefined, 'offline', 'busy', 'rate', 'not-paired'];   // plain "waiting" says enough
+    const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);           // the reason may be anyone's word
     const held = s.state === 'failed' || s.state === 'done' ? null   // sent once the reason is gone
-      : s.reason === 'connectors-off' ? W.held : s.reason === 'stranger' ? W.heldStranger : null;
+      : s.reason === 'connectors-off' ? W.held : s.reason === 'stranger' ? W.heldStranger
+      : quiet.includes(s.reason) ? null
+      : W.waitWhy(['too-large', 'wrong-kind', 'inbox-full'].includes(s.reason) ? W.why[s.reason]
+        : own(W.whyWait, s.reason) ? W.whyWait[s.reason] : W.whyWait.other);
     const said = held ? held : s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
       : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
     const failed = s.state === 'failed';

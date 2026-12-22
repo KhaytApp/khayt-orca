@@ -112,6 +112,8 @@ function run(lang, saved) {
     view({ problem: 'stranger', updatedAt: Date.UTC(2026, 10, 19, 11, 2), sent: [{ id: 'i3', file: 'c.gcode', state: 'new', reason: 'stranger', shop: null, again: false, sameAs: 'z' }] });
     out.stranger = { card: !els.strangerCard.hidden, below: !els.move.hidden || !els.unpair.hidden, problem: !els.problem.hidden, fresh: els.fresh.textContent, rows: rows() };
     els.strangerUnpair.onclick(); out.stranger.unpair = posted.slice(); posted.length = 0;
+    out.waits = ['too-large', 'inbox-full', 'wrong-kind', 'device-clock', 'unsigned-answer', 'constructor', 'offline', null].map((reason) => {
+      view({ sent: [{ id: 'i4', file: 'd.gcode', state: 'new', reason, shop: null, again: false, sameAs: null }] }); return rows()[0]; });
     const ask = out.unpair = { words: [1, 2, 5, 12].map((n) => { view({ waiting: n }); return els.unpairWhat.textContent; }) };
     els.unpair.onclick(); ask.shown = !els.unpairCard.hidden; ask.before = posted.slice();
     els.unpairNo.onclick(); ask.cancelled = [els.unpairCard.hidden, posted.length];
