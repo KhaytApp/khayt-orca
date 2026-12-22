@@ -115,6 +115,8 @@ function run(lang, saved) {
     out.waits = ['too-large', 'inbox-full', 'wrong-kind', 'device-clock', 'unsigned-answer', 'constructor', 'offline', null].map((reason) => {
       view({ sent: [{ id: 'i4', file: 'd.gcode', state: 'new', reason, shop: null, again: false, sameAs: null }] }); return rows()[0]; });
     // Never a code, nor anyone else's words (a reason may name anything, a key of ours too).
+    view({ problem: 'permission', updatedAt: Date.UTC(2026, 10, 19, 11, 2), sent: [{ id: 'p', file: 'p.gcode', state: 'new', reason: 'permission', shop: null, again: false }] });
+    out.permission = { shown: !els.problem.hidden, text: els.problem.textContent, refresh: !els.actions.hidden, rows: rows() };
     out.problems = ['offline', 'unsigned-answer', 'khayt-too-old', 'call 555', 'constructor'].map((problem) => { view({ problem, updatedAt: null }); return els.problem.textContent; })
       .concat(['call 555', 'offline'].map((reason) => { handler({ type: 'pair-failed', reason }); return els.problem.textContent; }));
     const ask = out.unpair = { words: [1, 2, 5, 12].map((n) => { view({ waiting: n }); return els.unpairWhat.textContent; }) };

@@ -6,7 +6,8 @@ shows the shop's queue in a **Khayt** tab.
 **Available** for OrcaSlicer 2.5.1 or later, with **Khayt for Mac 4.0.0-beta.44** or later or
 **Khayt for Windows or Linux 4.13.0** or later, on the same network as the computer running
 Khayt. Download it from [khaytapp.com/connectors](https://khaytapp.com/connectors/): the page
-shows the wheel's SHA-256, which is the same file as on this repository's release.
+shows the zip's SHA-256, which is the same file as on this repository's release. The release's
+`SHA256SUMS` also has the number of the `khayt_orca.whl` inside.
 
 ## Setting it up
 
@@ -14,7 +15,9 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
    Production) and turn on **Accept files from slicers**. Khayt starts its network server and
    shows this computer's address.
 2. Click **Pair a slicer…**.
-3. In OrcaSlicer, open **File ▸ Plugins**, install the plugin and turn it on (**Activate**).
+3. Open the zip you downloaded (on Windows, extract it first). In OrcaSlicer, open **File ▸
+   Plugins ▸ Install local plugin**, choose `khayt_orca.whl` from it and turn the plugin on
+   (**Activate**). Don't rename the file.
    OrcaSlicer asks once whether the plugin may create threads: answer **Yes**. It sends files
    and asks Khayt in the background, so it can't run without them (answering No leaves it off,
    and OrcaSlicer asks again next time you turn it on).
@@ -24,6 +27,23 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
 5. Both screens show the same 6-digit number. Check it, then approve in Khayt.
 6. To send files: in Process ▸ Others (Advanced on), under *Slicing Pipeline Plugin*, click
    **Add plugin** and pick **Khayt: send to inbox**. Then export the G-code as usual.
+
+**Updating:** in File ▸ Plugins delete the old version, install the new file and activate it.
+You stay paired. OrcaSlicer forgets what it allowed the old version, so it asks once more, in
+one question, for threads and your shop's address: answer **Yes**. Files that waited then go by
+themselves. If you answer No, OrcaSlicer turns the plugin off, and won't slice with a preset
+that has the Khayt step. Activate it again to get the question back.
+
+**From 0.2.3 or older**, two more things, only this once:
+
+- Before you delete the old version, clear the checkbox next to it, quit OrcaSlicer and open it
+  again. Those versions go on working in the background until OrcaSlicer closes, and would
+  bring up one question after another. If OrcaSlicer offers "Activate Now" after the restart,
+  don't click it: that would start the old version again.
+- After the update, in every process preset that has the Khayt step, open Process ▸ Others ▸
+  *Slicing Pipeline Plugin*, remove **Khayt: send to inbox**, add it again and save the preset.
+  OrcaSlicer remembers the step together with the plugin's file name, and that used to hold the
+  version: until you do this, it says a plugin is missing and won't slice.
 
 The tab is in English or Arabic, following your computer's language (macOS: System Settings ▸
 General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language
@@ -92,5 +112,15 @@ python3 -m unittest discover -s tests -t .
 `lan-device-keys`, `connector` (G-code figures), `connector-capture`, `connector-routes`), so the
 plugin and the Mac are checked against the same numbers. The tests that need `cryptography` are
 skipped without it; CI installs it and runs everything on macOS, Windows and Linux.
+
+## Making a release
+
+`release/pack.py` puts the wheel into `khayt-orca-<version>.zip` as **`khayt_orca.whl`. That
+name must never change, and must never hold the version.** OrcaSlicer takes a local plugin's
+identity from its file name, and each preset stores it with the Khayt step. Under a new name
+every preset says a plugin is missing and won't slice until the step is added again. The version
+is in the zip's name and inside the wheel. The zip is there for the name too: a browser adds
+" (1)" to a second download of the same file. `tests/test_pack.py` and the release workflow
+fail if the name changes.
 
 MIT licence.

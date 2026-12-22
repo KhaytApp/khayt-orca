@@ -98,7 +98,8 @@ const WORDS = {
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
     // Refused, but not provably by the shop, so the file waits: the row still says why.
     waitWhy: (r) => 'Waiting: ' + r, whyWait: {'device-clock': "this computer's clock and Khayt's don't match",
-      'unsigned-answer': "couldn't check that the answer came from your shop", other: "Khayt didn't take it yet, trying again"},
+      'unsigned-answer': "couldn't check that the answer came from your shop", other: "Khayt didn't take it yet, trying again",
+      permission: 'OrcaSlicer needs your OK to reach Khayt'},
     // A file only goes to the shop it was exported for (a whole sentence: it says what to do).
     'earlier-pairing-unsent': 'Not sent: exported while paired with another shop. Export again to send it here.',
     inInbox: (n) => '· ' + n + ' in the inbox, not yet ' + (n === 1 ? 'a job' : 'jobs'), noJobs: 'No jobs in production yet.',
@@ -108,7 +109,8 @@ const WORDS = {
     problems: {offline: "Khayt didn't answer. Check that it is open on the shop's computer.",
       'unsigned-answer': "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",
       'device-clock': "This computer's clock and Khayt's don't match. Set both to the right time.",
-      unpaired: 'The shop unpaired this computer. Pair again to send files.', other: "Khayt couldn't answer just now, trying again."},
+      unpaired: 'The shop unpaired this computer. Pair again to send files.', other: "Khayt couldn't answer just now, trying again.",
+      permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Click Refresh, then allow it.'},
     pair_other: "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
     'khayt-switched-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps.',
     'khayt-too-old': 'This Khayt cannot take files from OrcaSlicer. Update Khayt on the computer, then try again.',
@@ -164,7 +166,8 @@ const WORDS = {
       'unknown-slice': 'لم تعد الورشة تنتظر هذا الملف', 'not-awaiting-file': 'لم تعد الورشة تنتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
     waitWhy: (r) => 'بانتظار الإرسال: ' + r, whyWait: {'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط',
-      'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة'},
+      'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة',
+      permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى خيط'},
     'earlier-pairing-unsent': 'لم يُرسَل: صُدِّر أثناء الإقران بورشة أخرى. صدِّره مرة أخرى لإرساله إلى هنا.',
     inInbox: (n) => '· في الصندوق ' + n + '، لم ' + (n === 1 ? 'يصبح عملًا' : 'تصبح أعمالًا') + ' بعد', noJobs: 'لا أعمال قيد الإنتاج بعد.',
     // Arabic counts: one, two (dual), 3–10 (plural), 11 and up (singular accusative).
@@ -174,11 +177,12 @@ const WORDS = {
     problems: {offline: 'لم يردّ خيط. تحقّق من أنه مفتوح على حاسوب الورشة.',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك. لن يُرسَل شيء قبل التحقق من ذلك.',
       'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط. اضبط الساعتين على الوقت الصحيح.',
-      unpaired: 'ألغت الورشة إقران هذا الجهاز. أقرنه مرة أخرى لإرسال الملفات.', other: 'لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.'},
+      unpaired: 'ألغت الورشة إقران هذا الجهاز. أقرنه مرة أخرى لإرسال الملفات.', other: 'لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.',
+      permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.'},
     pair_other: 'لم يكتمل الإقران. راجع خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     'khayt-switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة».',
     'khayt-too-old': 'نسخة خيط هذه لا تستقبل ملفات OrcaSlicer. حدّث خيط على الحاسوب ثم حاول مرة أخرى.',
-    pair_permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
+    pair_permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
     pair_offline: 'لم يردّ خيط. تحقّق من العنوان ومن أن تطبيق خيط مفتوح، ثم اضغط «إقران» مرة أخرى.',
     pair_address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
@@ -198,7 +202,7 @@ const WORDS = {
     moveWhy: {offline: 'لم يردّ خيط على هذا العنوان. بقي العنوان السابق.',
       other: 'هذا ليس خيط الذي اقترن به هذا الجهاز. بقي العنوان السابق.',
       address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
-      permission: 'يحتاج OrcaSlicer موافقتك للوصول إلى هذا العنوان. اسمح بذلك ثم اضغط «حفظ» مرة أخرى.',
+      permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى هذا العنوان. اسمح بذلك ثم اضغط «حفظ» مرة أخرى.',
       'switched-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن، فتعذّر التحقّق من العنوان. بقي العنوان السابق.',
       unsure: 'تعذّر التحقّق من العنوان الآن. بقي العنوان السابق. حاول مرة أخرى.'},
     new: 'بانتظار الإرسال', asking: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
@@ -348,7 +352,7 @@ function draw(v) {
   $('shop').textContent = (v.shop ? v.shop : W.tagline) + (at && !stale ? ' · ' + W.updated(at) : '');
   $('shop').hidden = stale; $('fresh').hidden = !stale;
   $('fresh').textContent = !stale ? '' : stranger ? W.staleStranger(at) : W.stale(at);
-  $('problem').hidden = !v.problem || stale || stranger; $('problem').textContent = !v.problem ? ''
+  $('problem').hidden = !v.problem || (stale && v.problem !== 'permission') || stranger; $('problem').textContent = !v.problem ? ''
     : String(v.problem).startsWith('khayt-') && own(W, v.problem) ? W[v.problem] : own(W.problems, v.problem) ? W.problems[v.problem] : W.problems.other;
   $('refresh').disabled = false; $('refresh').textContent = W.refresh;
   // No jobs yet: one line says both (the Dec 12 run read "2 in the inbox" beside "no jobs" as a contradiction).

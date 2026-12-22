@@ -130,7 +130,12 @@ class Paired:
 
     @staticmethod
     def from_json(d: dict) -> "Paired":
-        return Paired(base=d["base"], device_id=d["deviceId"], key=d["key"], mac_identity=d["macIdentity"])
+        """ValueError, KeyError or TypeError: damaged, so there is no pairing to use."""
+        p = Paired(base=d["base"], device_id=d["deviceId"], key=d["key"], mac_identity=d["macIdentity"])
+        if not all(isinstance(v, str) for v in (p.base, p.device_id, p.key, p.mac_identity)):
+            raise ValueError("a damaged pairing")
+        _host_port(p.base)
+        return p
 
 
 class PairingError(Exception):
@@ -190,6 +195,19 @@ def _host_port(base: str):
     if u.scheme != "http" or not u.hostname:
         raise ValueError("the shop's address is http://host:port on this network")
     return u.hostname, u.port or 80
+
+
+def host_of(base: str) -> str:
+    """The shop's host as OrcaSlicer names it in a permission (never the port or `http://`): only
+    this form matches both what `ask` had saved and what a connection is judged by."""
+    host = _host_port(base)[0]
+    return "[" + host + "]" if ":" in host else host
+
+
+def refused(e: BaseException) -> bool:
+    """OrcaSlicer itself refused a connection. (The computer's own refusal, a firewall's for
+    example, is a PermissionError too, but carries an error number.)"""
+    return isinstance(e, PermissionError) and e.errno is None
 
 
 def ask(base: str) -> None:

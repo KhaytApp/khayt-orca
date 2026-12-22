@@ -49,6 +49,19 @@ def read_lang(root: str) -> str:
     return lang if lang in LANGUAGES else "auto"
 
 
+def read_paired(root: str) -> Optional[pairing.Paired]:
+    """The saved pairing; None when there is none or it cannot be read."""
+    try:
+        with open(os.path.join(root, PAIRED_FILE), encoding="utf-8") as f:
+            return pairing.Paired.from_json(json.load(f))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def files_wait(root: str) -> bool:
+    return any(i["state"] in WAITING for i in Outbox(os.path.join(root, "outbox")).items())
+
+
 class Controller:
     def __init__(self, root: str, *, version: str = compat.VERSION, slicer_version: str = "",
                  shop_factory: Callable[[str, "pairing.Paired"], object] = transport.Shop,
@@ -97,6 +110,11 @@ class Controller:
         # read (None: say nothing). plugin.py reads it from Orca, on Orca's main thread.
         self.step_missing: Optional[bool] = None
         self.on_change: Callable[[], None] = lambda: None
+        # The hosts OrcaSlicer lets this plugin reach, as far as it is known; None: nobody asks
+        # (the tests, without OrcaSlicer). Every request to another host is refused HERE: tried
+        # off the main thread, OrcaSlicer would refuse it and queue one more box, for every try.
+        self.allowed: Optional[set] = None
+        self._permitted = True                  # just allowed (or just started): send what waited
 
     def _changed(self) -> None:
         """Tell the tab. A tab that cannot be told never stops an export or the worker."""
@@ -110,6 +128,37 @@ class Controller:
             step()
         except Exception as e:  # noqa: BLE001 - a dead worker sends nothing until Orca restarts
             print(f"Khayt: {type(e).__name__} in the background", file=sys.stderr)
+
+    # -- may OrcaSlicer reach it? ---------------------------------------------------
+
+    def _blocked(self, p) -> bool:
+        return self.allowed is not None and p is not None and pairing.host_of(p.base) not in self.allowed
+
+    @property
+    def blocked(self) -> bool:
+        """OrcaSlicer has not allowed the shop's address. Only a click asks again (plugin.py)."""
+        return self._blocked(self.paired)
+
+    def allow(self, base: str) -> None:
+        """The person allowed this address: what waited goes, once."""
+        with self._lock:
+            if self.allowed is None or pairing.host_of(base) in self.allowed:
+                return
+            waited = self.blocked
+            self.allowed = self.allowed | {pairing.host_of(base)}
+            if not waited or self.blocked:
+                return                          # not the shop's own, but one about to be tried
+            self._permitted = True              # the worker sends (only it writes the outbox)
+        self._wake.set()
+        self._changed()
+
+    def refuse(self, base: str) -> None:
+        """OrcaSlicer refused this address: nothing goes there until `allow`."""
+        with self._lock:
+            if self.allowed is None or pairing.host_of(base) not in self.allowed:
+                return
+            self.allowed = self.allowed - {pairing.host_of(base)}
+        self._changed()
 
     # -- is this the shop? --------------------------------------------------------
 
@@ -146,6 +195,8 @@ class Controller:
 
     def _heard(self, p, e: Exception) -> None:
         """A failure from the address of pairing `p`."""
+        if p is not None and pairing.refused(e):
+            self.refuse(p.base)
         if p is None or self.paired is not p:
             return                              # from before the address or pairing changed
         if not getattr(e, "signed", False):
@@ -165,11 +216,7 @@ class Controller:
     # -- pairing ----------------------------------------------------------------
 
     def _load_paired(self) -> Optional[pairing.Paired]:
-        try:
-            with open(os.path.join(self.root, PAIRED_FILE), encoding="utf-8") as f:
-                return pairing.Paired.from_json(json.load(f))
-        except (OSError, ValueError, KeyError):
-            return None
+        return read_paired(self.root)
 
     def _stamp(self):
         """Tells one saved pairing.json from the next (None: there is none)."""
@@ -223,7 +270,11 @@ class Controller:
 
     def pair(self, base: str, name: str, show_check: Callable[[str], None]) -> None:
         """Runs the whole v2 pairing (blocking: call from a thread). Raises PairingError."""
-        p = pairing.pair_on_lan(base, name, self.version, show_check)
+        def http(*args, **kw):
+            if self._stop.is_set():
+                raise pairing.PairingError("switched-off")
+            return pairing._http(*args, **kw)
+        p = pairing.pair_on_lan(base, name, self.version, show_check, http=http)
         with self._lock:
             self.paired = p
             self._save_paired(p)
@@ -283,7 +334,13 @@ class Controller:
         return self._shop_of(self.paired)
 
     def _shop_of(self, p):
-        """The shop at the address of pairing `p`, whatever `paired` is by now."""
+        """The shop at the address of pairing `p`, whatever `paired` is by now. Every request
+        starts here, so this is where an address OrcaSlicer has not allowed ends, and where
+        everything ends once OrcaSlicer has switched the plugin off."""
+        if self._stop.is_set():
+            raise transport.NotPaired()
+        if self._blocked(p):
+            raise PermissionError("OrcaSlicer has not allowed this address")
         return self.shop_factory(p.base, p)
 
     # -- the tab's language -----------------------------------------------------------
@@ -379,10 +436,18 @@ class Controller:
         if not asked:
             return []
         self._take_again()
+        if self.blocked:
+            if self.outbox.hold("permission"):
+                self._changed()
+            return []
+        if self._permitted:
+            self._permitted = False
+            self.outbox.hurry("permission")
         if self._moved:
             self._moved = False
             self.outbox.hurry("offline")
             self.outbox.hurry("stranger")       # held for the old address
+            self.outbox.hurry("permission")
         if self._recovered:
             self._recovered = False
             self.outbox.hurry("stranger")
@@ -398,11 +463,13 @@ class Controller:
         try:
             moved = self.outbox.drain(self._shop_of(asked), prove=lambda: self._prove(asked),
                                       heard=lambda e: self._heard(asked, e),
-                                      mine=lambda i: i.get("pairing") == asked.device_id)
+                                      mine=lambda i: i.get("pairing") == asked.device_id and not self._stop.is_set())
         except OSError:
             moved = []
         if self.stranger:
             self.outbox.hold("stranger")
+        elif self.blocked:
+            self.outbox.hold("permission")
         if moved:
             self._changed()
         return moved
@@ -415,6 +482,9 @@ class Controller:
         if not asked:
             return None
         if self.stranger and not now and self.clock() - self._stranger_at < STRANGER_EVERY:
+            return self.queue
+        if self.blocked:
+            self._changed()                     # the view says so
             return self.queue
         try:
             self._prove(asked)
@@ -457,7 +527,8 @@ class Controller:
                 self.problem = e.reason
         except OSError as e:
             self._heard(asked, e)
-            self.problem = "offline"
+            if not self.blocked:
+                self.problem = "offline"
         self._changed()
         return self.queue
 
@@ -465,7 +536,7 @@ class Controller:
         """Ask the Mac what became of delivered files (at most once a minute each, until settled):
         still in the inbox, taken by the shop, or gone. Only the state comes back, never a job."""
         paired = self.paired
-        if not paired or self.stranger:
+        if not paired or self.stranger or self.blocked:
             return 0
         asked = 0
         now = self.clock()
@@ -615,22 +686,26 @@ class Controller:
             return
         self._stop.clear()
 
+        def safely(step):
+            if not self._stop.is_set():         # switched off in the middle of a round
+                self._safely(step)
+
         def run():
             last_queue = 0.0
-            self._safely(self.outbox.tidy)      # what earlier versions left behind
+            safely(self.outbox.tidy)      # what earlier versions left behind
             while not self._stop.is_set():
                 if self._price_wanted:
-                    self._safely(self.ask_price)
+                    safely(self.ask_price)
                 # While a price is shown, or before the first export (to say how to get one).
                 elif ((self.price is not None or (self.paired and not self._exported))
                       and self.clock() - self.scopes_at >= SCOPES_EVERY):
-                    self._safely(self.refresh_scopes)
-                self._safely(self.deliver)
+                    safely(self.refresh_scopes)
+                safely(self.deliver)
                 every = QUEUE_EVERY_VISIBLE if visible() else QUEUE_EVERY_HIDDEN
                 if self.clock() - last_queue >= every:
-                    self._safely(self.refresh_queue)
-                    self._safely(self.refresh_sent)
-                    self._safely(self.outbox.tidy)
+                    safely(self.refresh_queue)
+                    safely(self.refresh_sent)
+                    safely(self.outbox.tidy)
                     last_queue = self.clock()
                 self._wake.wait(timeout=5)
                 self._wake.clear()
@@ -639,6 +714,9 @@ class Controller:
         self._worker.start()
 
     def stop(self) -> None:
+        """For good: nothing more is sent, asked or told to the tab. What is under way ends
+        with its answer."""
+        self.on_change = lambda: None
         self._stop.set()
         self._wake.set()
 
@@ -692,7 +770,7 @@ class Controller:
             "jobs": jobs, "more": q.get("more"), "machines": machines,
             "inboxWaiting": (q.get("inbox") or {}).get("waiting") if isinstance(q.get("inbox"), dict) else None,
             "sent": sent, "waiting": waiting,   # Unpair asks first while files wait
-            "problem": "stranger" if self.stranger else self.problem,
+            "problem": "permission" if self.blocked else "stranger" if self.stranger else self.problem,
             # host:port as the person typed it, to start "Change address" from.
             "address": self.paired.base.split("://", 1)[-1] if self.paired else None,
             "noStep": bool(self.paired) and self.step_missing is True,
