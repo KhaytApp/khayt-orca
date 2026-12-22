@@ -30,8 +30,9 @@ General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlice
 list has no Arabic, so the tab does not follow it.
 
 Turning **Accept files from slicers** off stops every slicer sending. Files exported meanwhile
-wait for as long as it is off and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
-slicer.
+wait for as long as it is off and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, removes the
+slicer from the shop: the tab then says Khayt doesn't know this computer. Click **Unpair**, then
+pair again.
 
 ## What it does
 
@@ -53,6 +54,9 @@ slicer.
 - **Change address** when the computer running Khayt gets a new one, without pairing again. The
   new address is kept only after Khayt there proves it holds this pairing's key. No file goes
   there before that, and the key is never sent.
+- **Sends nothing to a Khayt that isn't yours.** If another Khayt gets your shop's old address,
+  the tab says it doesn't know this computer. The pairing and the waiting files are kept, and
+  sending starts again when your shop's Khayt answers there or you change the address.
 - **Shows the shop's queue**: each open job's number, stage and machine, and the name of a file
   you sent for it. Never a job title, customer or note: the Mac does not send them.
 - **Shows the shop's price for the plate you just exported, only if the shop allows it.** Prices

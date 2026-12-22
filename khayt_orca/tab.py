@@ -53,6 +53,12 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
   <label class="vh" for="lang" data-w="language"></label><select id="lang"></select></div>
 <p class="warn" id="problem" hidden></p>
 
+<div class="card" id="strangerCard" hidden><h2 class="warn" data-w="stranger"></h2><div class="row"><div class="muted" data-w="strangerHow"></div></div>
+  <div class="row"><button id="strangerMove" data-w="move"></button><button id="strangerUnpair" data-w="unpair"></button></div></div>
+
+<div class="card" id="unpairCard" hidden><h2 class="warn" data-w="unpairTitle"></h2><div class="row"><div class="muted" id="unpairWhat"></div></div>
+  <div class="row"><button id="unpairYes" data-w="unpair"></button><button id="unpairNo" data-w="keep"></button></div></div>
+
 <div class="card" id="stepCard" hidden><h2 class="warn" data-w="noStep"></h2><div class="row"><div class="muted" data-w="noStepHow"></div></div></div>
 
 <div class="card" id="moveCard" hidden><h2 data-w="moveTitle"></h2><div class="row"><div class="muted" data-w="moveHow"></div></div>
@@ -104,6 +110,13 @@ const WORDS = {
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
     held: 'Waiting: Khayt is not taking files from slicers', again: 'Send again',
+    // Figma page 20, S4: Unpair asks first while files wait.
+    unpairTitle: 'Unpair from this shop?', keep: 'Cancel',
+    unpairWhat: (n) => n === 1 ? "One file is still waiting and won't be sent." : n + " files are still waiting and won't be sent.",
+    staleStranger: (t) => 'Not connected to your shop · showing ' + t,
+    // Figma page 20, S3 (476:309 / 476:388): another Khayt at the shop's address.
+    stranger: "Khayt at this address doesn't know this computer", heldStranger: "Waiting: this Khayt doesn't know this computer",
+    strangerHow: 'Nothing is sent there, and your files wait. If Khayt has a new address, change it here. If the shop removed this computer, click Unpair.',
     noStep: 'Not sending: this process preset has no Khayt step',
     noStepHow: 'In Process ▸ Others (Advanced on), under Slicing Pipeline Plugin, click Add plugin and pick “Khayt: send to inbox”. Save the preset to keep it.',
     move: 'Change address', moveTitle: "Khayt's address", save: 'Save', cancel: 'Cancel', saving: 'Checking…', version: (v) => 'Version ' + v,
@@ -155,6 +168,12 @@ const WORDS = {
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
+    unpairTitle: 'إلغاء الإقران بهذا المتجر؟', keep: 'رجوع',   // «إلغاء» beside «إلغاء الإقران» would read as the same
+    unpairWhat: (n) => n === 1 ? 'ما زال ملف واحد بانتظار الإرسال، ولن يُرسَل.' : n === 2 ? 'ما زال ملفان بانتظار الإرسال، ولن يُرسَلا.'
+      : 'ما زال ' + n + (n <= 10 ? ' ملفات' : ' ملفًا') + ' بانتظار الإرسال، ولن تُرسَل.',
+    staleStranger: (t) => 'غير متصل بمتجرك · المعروض من ' + t,
+    stranger: 'خيط على هذا العنوان لا يعرف هذا الجهاز', heldStranger: 'بانتظار الإرسال: خيط هذا لا يعرف هذا الجهاز',
+    strangerHow: 'لا يُرسَل إليه شيء، وملفاتك تنتظر. إن تغيّر عنوان خيط فغيّره من هنا. وإن أزال المتجر هذا الجهاز فاضغط «إلغاء الإقران».',
     // The step's own name is what OrcaSlicer lists, in English: STEP_NAME keeps it one piece.
     noStep: 'لا يُرسَل شيء: إعداد العملية هذا ليس فيه خطوة خيط',
     noStepHow: 'في \u2066Process ▸ Others\u2069 (مع تفعيل Advanced)، تحت Slicing Pipeline Plugin، اضغط Add plugin واختر \u2066' + STEP_NAME + '\u2069. احفظ الإعداد ليبقى.',
@@ -293,8 +312,12 @@ function draw(v) {
   // The plugin's saved choice, unless the person just chose another one that it has not saved yet.
   if (wanted) { if (v.lang === wanted) wanted = null; } else if (v.lang && known(v.lang) !== choice) return speak(v.lang);
   drawPrice(v);
+  const stranger = v.paired && v.problem === 'stranger';
+  $('strangerCard').hidden = !stranger; $('move').hidden = $('unpair').hidden = stranger;   // its buttons are in the notice
   $('stepCard').hidden = !(v.paired && v.noStep === true);
   if (!v.paired) openMove(false);
+  if (!v.paired || !v.waiting) $('unpairCard').hidden = true;
+  $('unpairWhat').textContent = v.waiting ? W.unpairWhat(v.waiting) : '';
   $('version').textContent = v.version ? W.version(ltr(v.version)) : '';
   $('pairCard').hidden = v.paired; $('actions').hidden = !v.paired;
   $('queueCard').hidden = !v.paired; $('machinesCard').hidden = !v.paired || !v.machines.length;
@@ -307,8 +330,8 @@ function draw(v) {
   // takes its place (frame B).
   $('shop').textContent = (v.shop ? v.shop : W.tagline) + (at && !stale ? ' · ' + W.updated(at) : '');
   $('shop').hidden = stale; $('fresh').hidden = !stale;
-  $('fresh').textContent = stale ? W.stale(at) : '';
-  $('problem').hidden = !v.problem || stale; $('problem').textContent = v.problem ? (W[v.problem] || W.problem + v.problem) : '';
+  $('fresh').textContent = !stale ? '' : stranger ? W.staleStranger(at) : W.stale(at);
+  $('problem').hidden = !v.problem || stale || stranger; $('problem').textContent = v.problem ? (W[v.problem] || W.problem + v.problem) : '';
   $('refresh').disabled = false; $('refresh').textContent = W.refresh;
   // No jobs yet: one line says both (the Dec 12 run read "2 in the inbox" beside "no jobs" as a contradiction).
   const waiting = !v.jobs.length && v.inboxWaiting > 0;
@@ -324,14 +347,15 @@ function draw(v) {
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
   for (const s of v.sent.slice().reverse()) {
-    const said = s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
-      : s.reason === 'connectors-off' && s.state !== 'failed' && s.state !== 'done' ? W.held   // sent once the shop switches it on
+    const held = s.state === 'failed' || s.state === 'done' ? null   // sent once the reason is gone
+      : s.reason === 'connectors-off' ? W.held : s.reason === 'stranger' ? W.heldStranger : null;
+    const said = held ? held : s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
       : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
     const failed = s.state === 'failed';
     const why = failed ? (W.why[s.reason] || W.why.other) : '';
     const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
     const cls = failed ? 'warn' : 'muted';
-    if (!s.again && said !== W.held) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
+    if (!s.again && !held) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
     // Two lines: the file over why it waits, and "Send again" where that can help.
     const two = document.createElement('div'); two.className = 'two';
     for (const [text, c] of [[s.file, 'mono'], [line, cls]]) {
@@ -353,8 +377,13 @@ orca.onMessage((m) => {
 });
 $('pairBtn').onclick = () => { $('pairBtn').disabled = true; orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'}); };
 $('refresh').onclick = () => { $('refresh').disabled = true; $('refresh').textContent = W.refreshing; orca.postMessage({type: 'refresh'}); };
-$('unpair').onclick = () => orca.postMessage({type: 'unpair'});
-$('move').onclick = () => openMove(true); $('moveCancel').onclick = () => openMove(false);
+$('unpair').onclick = $('strangerUnpair').onclick = () => {
+  if (!lastView || !lastView.waiting) return orca.postMessage({type: 'unpair'});
+  $('unpairCard').hidden = false; $('unpairNo').focus();
+};
+$('unpairYes').onclick = () => { $('unpairCard').hidden = true; orca.postMessage({type: 'unpair'}); };
+$('unpairNo').onclick = () => { $('unpairCard').hidden = true; };
+$('move').onclick = $('strangerMove').onclick = () => openMove(true); $('moveCancel').onclick = () => openMove(false);
 $('moveSave').onclick = saveMove; $('newAddr').onkeydown = (e) => { if (e.key === 'Enter') saveMove(); };
 $('lang').onchange = () => { wanted = $('lang').value; speak(wanted); orca.postMessage({type: 'lang', lang: wanted}); };
 $('qMinus').onclick = () => step(-1); $('qPlus').onclick = () => step(1);

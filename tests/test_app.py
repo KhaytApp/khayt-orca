@@ -68,6 +68,7 @@ class ControllerTests(unittest.TestCase):
         self.c = app.Controller(os.path.join(self.tmp.name, "store"), shop_factory=FakeShop)
         self.c.paired = PAIRED
         self.c._save_paired(PAIRED)
+        self.c._proved_for = PAIRED         # the shop has answered; Stranger, below, starts without
 
     def tearDown(self):
         self.c.stop()
@@ -233,7 +234,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.c.outbox.items()[0]["pairing"], "")
         self._repair()
         self.c.deliver()
-        self.assertEqual(FakeShop.calls, ["announce", "upload"])
+        self.assertEqual(FakeShop.calls, ["self", "announce", "upload"])
         self.assertEqual(self.c.outbox.items()[0]["pairing"], "dev_FakePluginDevice02")
 
     def test_same_file_never_points_at_an_earlier_pairing(self):
@@ -259,8 +260,8 @@ class ControllerTests(unittest.TestCase):
         self.c.refresh_sent()
         self.assertEqual(self.c.view()["sent"][0]["shop"], "gone")
 
-    def test_unpaired_by_the_shop_forgets_the_key(self):
-        FakeShop.queue_answer = ShopError(401, "device-revoked")
+    def test_a_signed_removal_forgets_the_key(self):
+        FakeShop.queue_answer = ShopError(401, "device-revoked", body={"reason": "device-revoked"})
         self.c.refresh_queue()
         self.assertIsNone(self.c.paired)
         self.assertFalse(os.path.exists(os.path.join(self.c.root, app.PAIRED_FILE)))
@@ -446,6 +447,110 @@ class ControllerTests(unittest.TestCase):
     def test_kept_across_a_restart(self):
         again = app.Controller(self.c.root, shop_factory=FakeShop)
         self.assertEqual(again.paired, PAIRED)
+
+
+class Stranger(unittest.TestCase):
+    """The shop's address now belongs to another Khayt, which does not know this computer."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        FakeShop.calls, FakeShop.queue_answer, FakeShop.slice_states = [], ({}, None), []
+        FakeShop.self_answer = ShopError(401, "device-unknown")
+        self.addCleanup(setattr, FakeShop, "self_answer", None)
+        self.now = 1_800_000_000.0
+        self.c = self.start()
+        self.c._save_paired(PAIRED)
+        self.c.paired = self.c._load_paired()
+
+    def start(self):
+        return app.Controller(os.path.join(self.tmp.name, "store"), shop_factory=FakeShop, clock=lambda: self.now)
+
+    def export(self):
+        p = os.path.join(self.tmp.name, "a.gcode")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        return self.c.send(p)
+
+    def test_nothing_but_the_empty_question_goes_there_and_nothing_is_lost(self):
+        self.export()
+        self.c.deliver()
+        self.assertTrue(self.c.stranger)
+        for _ in range(20):                                     # what the worker and the tab ask for
+            self.now += 5
+            self.c.deliver(), self.c.refresh_queue(), self.c.refresh_sent(), self.c.refresh_scopes(), self.c.ask_price(2)
+        self.assertEqual(FakeShop.calls, ["self"], "asked once, not every few seconds")
+        self.assertEqual(self.c._load_paired(), PAIRED, "an unsigned answer deletes no pairing")
+        v = self.c.view()
+        self.assertEqual((v["paired"], v["problem"], v["price"]), (True, "stranger", None))
+        self.assertEqual([(r["state"], r["reason"], r["again"]) for r in v["sent"]], [("new", "stranger", False)])
+
+    def test_the_shop_coming_back_is_noticed_and_the_file_goes(self):
+        self.export()
+        self.c.deliver()
+        self.now += 30 * 24 * 3600                              # a month: the seven days stood still
+        self.c.deliver()
+        self.c.refresh_queue()
+        self.assertEqual(FakeShop.calls, ["self", "self"])
+        FakeShop.self_answer = None
+        self.c.refresh_queue()
+        self.assertTrue(self.c.stranger, "not asked again within five minutes")
+        self.now += app.STRANGER_EVERY
+        self.c.refresh_queue()
+        self.assertFalse(self.c.stranger)
+        self.assertIsNone(self.c.view()["problem"])
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+    def test_refresh_asks_at_once(self):
+        self.c.refresh_queue()
+        FakeShop.self_answer = None
+        self.c.refresh_now()
+        self.assertFalse(self.c.stranger)
+
+    def test_change_address_sends_what_waited(self):
+        self.export()
+        self.c.deliver()
+        FakeShop.self_answer = None
+        self.assertIsNone(self.c.move("http://192.0.2.35:3219"))
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+    def test_unpair_forgets_the_key_and_tells_the_stranger_nothing(self):
+        self.c.refresh_queue()
+        self.c.forget_pairing()
+        self.assertEqual(FakeShop.calls, ["self"])
+        self.assertIsNone(self.c._load_paired())
+
+    def test_files_that_waited_say_they_are_not_going_once_unpaired(self):
+        self.export()
+        self.export()
+        self.assertEqual(self.c.view()["waiting"], 2)
+        self.c.forget_pairing()
+        v = self.c.view()
+        self.assertEqual((v["waiting"], {r["reason"] for r in v["sent"]}), (0, {"earlier-pairing"}))
+
+    def test_it_shows_up_in_the_middle_of_things(self):
+        # The address changed hands while OrcaSlicer ran: the file's own request is refused.
+        FakeShop.self_answer = None
+        self.c.refresh_queue()
+        shop = FakeShop("", PAIRED)
+        shop.announce = lambda capture: (_ for _ in ()).throw(ShopError(401, "device-unknown"))
+        self.c.shop_factory = lambda base, paired: shop
+        self.export()
+        self.export()
+        self.c.deliver()
+        self.assertTrue(self.c.stranger)
+        self.assertEqual({(r["state"], r["reason"]) for r in self.c.view()["sent"]}, {("new", "stranger")})
+
+    def test_the_proof_is_asked_again_after_the_shop_was_unreachable(self):
+        FakeShop.self_answer, FakeShop.queue_answer = None, ConnectionRefusedError()
+        self.c.refresh_queue()                                  # proved, then gone
+        FakeShop.self_answer = ShopError(404, "refused")        # another program, or a Khayt with pairing off
+        self.export()
+        FakeShop.calls.clear()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["self"])
+        self.assertEqual(self.c.view()["sent"][0]["state"], "new", "waits, not failed")
 
 
 class TabPage(unittest.TestCase):
@@ -685,6 +790,18 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["pressed"], [{"type": "again", "id": "i1"}])
         self.assertEqual((en["version"], ar["version"]), ("Version 0.2.4", "الإصدار \u20660.2.4\u2069"))
         self.assertEqual(en["polled"], [{"type": "step"}], "looks at the preset only while paired and in view")
+        s = en["stranger"]
+        self.assertEqual((s["card"], s["below"], s["problem"]), (True, False, False), "said once, buttons once")
+        self.assertEqual(s["rows"], ["c.gcode / Waiting: this Khayt doesn't know this computer"])
+        self.assertEqual((s["unpair"], s["moveOpen"], s["after"]), ([{"type": "unpair"}], True, [True, False, False]))
+        self.assertEqual((s["fresh"], ar["stranger"]["fresh"]),
+                         ("Not connected to your shop · showing 11:02", "غير متصل بمتجرك · المعروض من 11:02"))
+        u = en["unpair"]                    # asks first only while files wait (S4)
+        self.assertEqual(u["words"][:2], ["One file is still waiting and won't be sent.", "2 files are still waiting and won't be sent."])
+        self.assertEqual(ar["unpair"]["words"], ["ما زال ملف واحد بانتظار الإرسال، ولن يُرسَل.", "ما زال ملفان بانتظار الإرسال، ولن يُرسَلا.",
+                                                 "ما زال 5 ملفات بانتظار الإرسال، ولن تُرسَل.", "ما زال 12 ملفًا بانتظار الإرسال، ولن تُرسَل."])
+        self.assertEqual((u["shown"], u["before"], u["cancelled"], u["yes"]), (True, [], [True, 0], [True, [{"type": "unpair"}]]))
+        self.assertEqual(ar["stranger"]["rows"], ["c.gcode / بانتظار الإرسال: خيط هذا لا يعرف هذا الجهاز"])
         m = en["move"]
         self.assertEqual(m["opened"], {"shown": True, "value": "192.0.2.20:3219", "why": None, "save": "Save", "busy": False})
         self.assertEqual(m["posted"], [{"type": "move", "address": "192.0.2.35:3219"}], "Save twice asks once")

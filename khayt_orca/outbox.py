@@ -44,6 +44,7 @@ GIVE_UP_AFTER = 7 * 24 * 3600
 KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
 KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
 WAITING = ("new", "asking", "announced")
+HELD = ("connectors-off", "stranger")   # nobody here can help it: the 7 days stand still
 # Khayt remembers a file that left its inbox for a week, then forgets it.
 KHAYT_REMEMBERS = 7 * 24 * 3600
 # Not sent, and sending the same file again cannot change that.
@@ -149,6 +150,17 @@ class Outbox:
                 item["nextAt"], item["tries"] = 0, 0
                 self._save(item)
 
+    def hold(self, reason: str) -> bool:
+        """Everything waiting waits for `reason` now (until `hurry`), its 7 days standing still."""
+        changed = False
+        for item in self.items():
+            if item["state"] in WAITING and item["reason"] != reason:
+                self._held(item, True)
+                item["reason"] = reason
+                self._save(item)
+                changed = True
+        return changed
+
     # -- "Send again" -----------------------------------------------------------
 
     def can_send_again(self, item: dict) -> bool:
@@ -176,7 +188,7 @@ class Outbox:
         try:
             state = shop.slice_state(item["sliceId"])
         except ShopError as e:
-            if e.status != 404:
+            if e.reason != "unknown-slice":
                 raise
             state = None
         if state in ("in-inbox", "left-inbox"):
@@ -201,15 +213,15 @@ class Outbox:
         return None
 
     def _held(self, item: dict, held: bool) -> None:
-        """The shop switched "Accept files" off: its choice, so the 7 days stand still from
-        the first answer that says so until the first one that does not."""
+        """The shop switched "Accept files" off, or the Khayt at its address does not know this
+        computer: the 7 days stand still from the first such answer until the first other one."""
         if held:
             item.setdefault("heldAt", self.clock())
         elif "heldAt" in item:
             item["waitsFrom"] = item.get("waitsFrom", item["queuedAt"]) + self.clock() - item.pop("heldAt")
 
     def _wait(self, item: dict, seconds: Optional[int], reason: str) -> dict:
-        self._held(item, reason == "connectors-off")
+        self._held(item, reason in HELD)
         item["tries"] += 1
         delay = seconds if seconds else BACKOFF[min(item["tries"] - 1, len(BACKOFF) - 1)]
         item["nextAt"] = self.clock() + delay
@@ -219,13 +231,17 @@ class Outbox:
             item["reason"] = "gave-up"
         return item
 
-    def step(self, shop) -> Optional[dict]:
-        """Move the next due item one step on. Returns it, or None when nothing is due."""
+    def step(self, shop, prove: Callable[[], None] = lambda: None,
+             heard: Callable[[Exception], None] = lambda e: None) -> Optional[dict]:
+        """Move the next due item one step on. Returns it, or None when nothing is due.
+        `prove` runs before anything about the file is sent, and raises unless the shop at
+        this address has proved itself; `heard` is told of every failure."""
         item = self.due()
         if item is None:
             return None
         path = os.path.join(self._dir(item["id"]), item["file"])
         try:
+            prove()
             if item["state"] == "new":
                 got = shop.announce(item["capture"])
                 item["sliceId"] = got.get("sliceId")
@@ -243,9 +259,12 @@ class Outbox:
                 item["state"] = "done"
                 item["reason"] = None
         except ShopError as e:
+            heard(e)
             if item["state"] == "announced" and (e.status >= 500 or e.reason == "unsigned-answer"):
                 item.setdefault("lostAt", self.clock())           # it may have the file all the same
-            if e.reason == "unknown-slice" and item["state"] == "announced":
+            if e.stranger:
+                self._wait(item, None, "stranger")
+            elif e.reason == "unknown-slice" and item["state"] == "announced":
                 item["state"] = "asking"                           # expired there, or forgotten: ask which
             elif e.reason == "not-awaiting-file" and item["state"] == "announced":
                 item["state"] = "asking"                           # it has the file, or is still taking it in
@@ -256,11 +275,15 @@ class Outbox:
                 self._wait(item, e.retry_after, e.reason)
             elif e.status == 401 and e.reason in ("device-clock",):
                 self._wait(item, 5, e.reason)
+            elif not e.signed and e.status in (0, 401, 403, 404, 421):
+                # Not proved to be the shop's own answer (0: unpaired while this was running).
+                self._wait(item, None, e.reason)
             else:
                 item["state"], item["reason"] = "failed", e.reason
                 if "lostAt" not in item:
                     item["sliceId"] = None                         # refused, so not there: nothing to ask about
         except OSError as e:
+            heard(e)
             if item["state"] == "announced" and not isinstance(e, FileNotFoundError):
                 item.setdefault("lostAt", self.clock())           # it may have arrived
             self._wait(item, None, "offline" if not isinstance(e, FileNotFoundError) else "file-gone")
@@ -271,12 +294,14 @@ class Outbox:
         self._save(item)
         return item
 
-    def drain(self, shop, limit: int = 20) -> List[dict]:
+    def drain(self, shop, limit: int = 20, **checks) -> List[dict]:
         """Steps until nothing is due (or `limit` steps): what the worker thread runs."""
         moved = []
         for _ in range(limit):
-            item = self.step(shop)
+            item = self.step(shop, **checks)
             if item is None:
                 break
             moved.append(item)
+            if item["reason"] == "stranger":
+                break                           # the others would go to the same stranger
         return moved

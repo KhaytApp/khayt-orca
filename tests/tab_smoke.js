@@ -6,7 +6,7 @@ function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
     appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() {}, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version'];
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version','strangerCard','strangerMove','strangerUnpair','unpairCard','unpairWhat','unpairYes','unpairNo'];
   for (const id of ids) els[id] = mk(id);
   const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
   const wEls = Object.keys(wkeys).map((k) => ({ dataset: { w: k }, textContent: '' }));
@@ -109,6 +109,15 @@ function run(lang, saved) {
     els.sent.children[0].children[1].onclick(); out.pressed = posted.slice(); posted.length = 0;
     const now = () => ({ shown: !els.moveCard.hidden, value: els.newAddr.value, save: els.moveSave.textContent, busy: els.moveSave.disabled,
       why: els.moveWhyRow.hidden ? null : els.moveWhy.textContent });
+    view({ problem: 'stranger', updatedAt: Date.UTC(2026, 10, 19, 11, 2), sent: [{ id: 'i3', file: 'c.gcode', state: 'new', reason: 'stranger', shop: null, again: false, sameAs: 'z' }] });
+    out.stranger = { card: !els.strangerCard.hidden, below: !els.move.hidden || !els.unpair.hidden, problem: !els.problem.hidden, fresh: els.fresh.textContent, rows: rows() };
+    els.strangerUnpair.onclick(); out.stranger.unpair = posted.slice(); posted.length = 0;
+    const ask = out.unpair = { words: [1, 2, 5, 12].map((n) => { view({ waiting: n }); return els.unpairWhat.textContent; }) };
+    els.unpair.onclick(); ask.shown = !els.unpairCard.hidden; ask.before = posted.slice();
+    els.unpairNo.onclick(); ask.cancelled = [els.unpairCard.hidden, posted.length];
+    els.strangerUnpair.onclick(); els.unpairYes.onclick(); ask.yes = [els.unpairCard.hidden, posted.slice()]; posted.length = 0;
+    els.strangerMove.onclick(); out.stranger.moveOpen = !els.moveCard.hidden;
+    view(); out.stranger.after = [els.strangerCard.hidden, els.move.hidden, els.unpair.hidden];
     const m = out.move = {};
     els.move.onclick(); m.opened = now();
     els.newAddr.value = '192.0.2.35:3219'; els.moveSave.onclick(); els.newAddr.onkeydown({ key: 'Enter' });
@@ -127,7 +136,7 @@ function choose() {
   const doc = {}; const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [], value: '',
     appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() {}, onclick: null });
-  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version'];
+  const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version','strangerCard','strangerMove','strangerUnpair','unpairCard','unpairWhat','unpairYes','unpairNo'];
   for (const id of ids) els[id] = mk(id);
   const wEls = ['language', 'tagline', 'queue'].map((k) => ({ dataset: { w: k }, textContent: '' }));
   let handler; const posted = [];

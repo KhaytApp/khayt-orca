@@ -28,6 +28,8 @@ LANGUAGES = ("auto", "en", "ar")
 QUEUE_EVERY_VISIBLE = 15
 QUEUE_EVERY_HIDDEN = 60
 SLICE_CHECK_EVERY = 60
+# Another Khayt is at the shop's address: ask this often whether the shop's own is back.
+STRANGER_EVERY = 300
 # While a price is on screen: ask /self this often whether this device may still see it.
 SCOPES_EVERY = 60
 # /self failing this many times in a row: the shown price may no longer be this device's
@@ -81,6 +83,14 @@ class Controller:
         self._worker: Optional[threading.Thread] = None
         self._switched_on = False               # the shop takes files again: send what waited
         self._moved = False                     # Khayt answered at a new address: likewise
+        # Whether whoever is at the shop's address proved it is the shop (a signed answer), or
+        # said it does not know this computer. Each holds the pairing it was said about, so a
+        # new address or a new pairing starts with neither. Nothing about a file, a plate or
+        # the queue is sent before the proof; an unreachable or unsigned answer ends it.
+        self._proved_for: Optional[pairing.Paired] = None
+        self._stranger_for: Optional[pairing.Paired] = None
+        self._stranger_at = 0.0
+        self._recovered = False                 # the shop is back at its address: send what waited
         self._again: set = set()                # "Send again" pressed; the worker does it
         # The process preset in use has no Khayt step (True), has it (False), or could not be
         # read (None: say nothing). plugin.py reads it from Orca, on Orca's main thread.
@@ -99,6 +109,52 @@ class Controller:
             step()
         except Exception as e:  # noqa: BLE001 - a dead worker sends nothing until Orca restarts
             print(f"Khayt: {type(e).__name__} in the background", file=sys.stderr)
+
+    # -- is this the shop? --------------------------------------------------------
+
+    @property
+    def stranger(self) -> bool:
+        """Khayt at this address does not know this computer. The pairing stays: an unsigned
+        answer must not be able to delete it."""
+        return self.paired is not None and self._stranger_for is self.paired
+
+    def _prove(self) -> None:
+        """One signed question with nothing in it, unless the shop has already proved itself.
+        Raises what went wrong."""
+        p = self.paired
+        if p is None:
+            raise transport.ShopError(0, "not-paired")
+        if self._proved_for is p:
+            return
+        try:
+            self.shop_factory(p.base, p).whoami()
+        except (transport.ShopError, OSError) as e:
+            self._heard(p, e)
+            raise
+        self._proved(p)
+
+    def _proved(self, p) -> None:
+        self._proved_for = p
+        if self._stranger_for is p:
+            self._stranger_for = None
+            self._recovered = True              # the worker sends (only it writes the outbox)
+            self._wake.set()
+            self._changed()
+
+    def _heard(self, p, e: Exception) -> None:
+        """A failure from the address of pairing `p`."""
+        if p is None or self.paired is not p:
+            return                              # from before the address or pairing changed
+        if not getattr(e, "signed", False):
+            self._proved_for = None
+        if getattr(e, "stranger", False):
+            new = not self.stranger
+            self._stranger_for, self._stranger_at = p, self.clock()
+            with self._lock:
+                self.price = None
+                self._price_seq += 1
+            if new:
+                self._changed()
 
     # -- pairing ----------------------------------------------------------------
 
@@ -161,14 +217,14 @@ class Controller:
                 self._save_paired(new)
             except OSError:
                 return "unsure"
-            self.paired = new
+            self.paired = self._proved_for = new
             self.problem = None
         self._moved = True
         self._wake.set()
         return None
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
-        if tell_the_mac and self.paired:
+        if tell_the_mac and self.paired and not self.stranger:
             try:
                 self.shop().unpair()
             except (transport.ShopError, OSError):
@@ -249,7 +305,7 @@ class Controller:
         return held
 
     def _can_send_again(self, item: dict) -> bool:
-        return bool(self.paired) and not self._earlier(item) and self.outbox.can_send_again(item)
+        return bool(self.paired) and not self.stranger and not self._earlier(item) and self.outbox.can_send_again(item)
 
     def send_again(self, item_id) -> None:
         """The row's button. The row says "Waiting to send" at once; the worker does the rest
@@ -277,38 +333,57 @@ class Controller:
         if self._moved:
             self._moved = False
             self.outbox.hurry("offline")
+            self.outbox.hurry("stranger")       # held for the old address
+        if self._recovered:
+            self._recovered = False
+            self.outbox.hurry("stranger")
         if self._switched_on:
             self._switched_on = False
             self.outbox.hurry("connectors-off")
         held = self._hold_earlier()
         if held:
             self._changed()
+        if self.stranger:
+            if self.outbox.hold("stranger"):
+                self._changed()
+            return []
+        asked = self.paired
         try:
-            moved = self.outbox.drain(self.shop())
+            moved = self.outbox.drain(self.shop(), prove=self._prove, heard=lambda e: self._heard(asked, e))
         except OSError:
             moved = []
+        if self.stranger:
+            self.outbox.hold("stranger")
         if moved:
             self._changed()
         return moved
 
-    def refresh_queue(self) -> Optional[dict]:
-        """Ask for the queue (ETag: an unchanged queue costs the Mac nothing)."""
+    def refresh_queue(self, now: bool = False) -> Optional[dict]:
+        """Ask for the queue (ETag: an unchanged queue costs the Mac nothing). With a stranger
+        at the address, only ask whether the shop is back, and seldom (`now`: the person asked)."""
         asked = self.paired
         if not asked:
             return None
+        if self.stranger and not now and self.clock() - self._stranger_at < STRANGER_EVERY:
+            return self.queue
         try:
+            self._prove()
             snap, etag = self.shop().queue(self.etag)
             if snap is not None:
                 self.queue, self.etag = snap, etag
             if self.problem == "khayt-switched-off":
                 self._switched_on = True        # the worker sends (only it writes the outbox)
                 self._wake.set()
+            self._proved(asked)                 # a signed answer
             self.queue_at = self.clock()        # a 304 is an answer too: the queue is current
             self.problem = None
         except transport.ShopError as e:
+            self._heard(asked, e)
             if self.paired is not asked:
                 pass                            # an answer from before the address or pairing changed
-            elif e.reason in ("device-revoked", "device-unknown"):
+            elif self.stranger:
+                self.problem = None             # the notice says it
+            elif e.signed and e.reason in transport.UNKNOWN_DEVICE:
                 self.forget_pairing(tell_the_mac=False)
                 self.problem = "unpaired"
             elif e.status == 403 and e.reason == "connectors-off":
@@ -324,7 +399,8 @@ class Controller:
                 self.problem = "khayt-too-old"
             elif e.status != 429:
                 self.problem = e.reason
-        except OSError:
+        except OSError as e:
+            self._heard(asked, e)
             self.problem = "offline"
         self._changed()
         return self.queue
@@ -332,7 +408,8 @@ class Controller:
     def refresh_sent(self) -> int:
         """Ask the Mac what became of delivered files (at most once a minute each, until settled):
         still in the inbox, taken by the shop, or gone. Only the state comes back, never a job."""
-        if not self.paired:
+        paired = self.paired
+        if not paired or self.stranger:
             return 0
         asked = 0
         now = self.clock()
@@ -344,12 +421,17 @@ class Controller:
             if now - item.get("checkedAt", 0) < SLICE_CHECK_EVERY:
                 continue
             try:
+                self._prove()
                 state = self.shop().slice_state(item["sliceId"])
             except transport.ShopError as e:
-                if e.status != 404:
+                self._heard(paired, e)
+                if e.reason != "unknown-slice":
+                    if self._proved_for is not self.paired:
+                        break                   # not the shop, for now: no more questions
                     continue
                 state = "gone"
-            except OSError:
+            except OSError as e:
+                self._heard(paired, e)
                 break
             self.outbox.mark(item["id"], macState=state, checkedAt=now)
             asked += 1
@@ -370,11 +452,15 @@ class Controller:
         Losing `price:read` takes the block away at once. A change while an exported
         plate is held asks its price again (`reask`), so a grant of cost, or of the price
         back after None, shows without a new export (GUI check of 0.2.1, Dec 17)."""
-        if not self.paired:
+        paired = self.paired
+        if not paired:
             return None
+        if self.stranger:
+            return self.scopes                  # refresh_queue asks whether the shop is back
         try:
             got = self.shop().whoami().get("scopes")
-        except (transport.ShopError, OSError):
+        except (transport.ShopError, OSError) as e:
+            self._heard(paired, e)
             # Unknown now: keep what was known, but not a price on screen for long.
             self._scope_fails += 1
             if self._scope_fails >= SCOPE_FAILS_DROP and self.price is not None:
@@ -383,6 +469,7 @@ class Controller:
                     self._price_seq += 1
                 self._changed()
             return self.scopes
+        self._proved(paired)
         self._scope_fails = 0
         before = self.scopes
         self.scopes = [s for s in got if isinstance(s, str)] if isinstance(got, list) else []
@@ -403,7 +490,7 @@ class Controller:
     def refresh_now(self) -> None:
         """The tab's Refresh: the queue, and what this device may see now, at once
         (not at the next minute's check)."""
-        self._safely(self.refresh_queue)
+        self._safely(lambda: self.refresh_queue(now=True))
         self._safely(self.refresh_scopes)
         self._changed()                         # the Refresh button comes back whatever happened
 
@@ -419,7 +506,8 @@ class Controller:
             plate, q = self._plate, self.qty
             self._price_seq += 1
             seq = self._price_seq
-        if not plate or not self.paired:
+        paired = self.paired
+        if not plate or not paired or self.stranger:
             self._set_price(seq, None)
             return None
         if self.scopes is None or self.clock() - self.scopes_at >= SCOPES_EVERY:
@@ -431,16 +519,19 @@ class Controller:
         # The old figure is for another quantity or another moment: never shown meanwhile.
         self._set_price(seq, {"state": "asking", "qty": q})
         try:
+            self._prove()
             answer = self.shop().price(price.request(plate, q))
             block = price.read(answer, q, scopes, plate)
         except transport.ShopError as e:
+            self._heard(paired, e)
             if e.status == 429 or e.status >= 500 or e.reason in ("unsigned-answer", "seal"):
                 block = {"state": "unreachable", "qty": q}
             else:
                 # 404: an older Mac, or pairing switched off. Not "khayt-too-old" here:
                 # the queue says that when it is so. Any other refusal: no block.
                 block = None
-        except OSError:
+        except OSError as e:
+            self._heard(paired, e)
             block = {"state": "unreachable", "qty": q}
         except ValueError:
             block = None                        # facts too large to ask about
@@ -450,7 +541,7 @@ class Controller:
     def _before_export(self) -> Optional[dict]:
         """Paired, allowed to see prices, nothing exported yet: the tab says how to get a price
         (Orca gives a plugin the G-code only on export or send, never at Slice)."""
-        if self.paired and not self._exported and "price:read" in (self.scopes or ()):
+        if self.paired and not self.stranger and not self._exported and "price:read" in (self.scopes or ()):
             return {"state": "export"}
         return None
 
@@ -520,7 +611,13 @@ class Controller:
         jobs = [{k: j.get(k) for k in ("number", "stage", "machine", "file")} for j in q.get("jobs", [])
                 if isinstance(j, dict)]
         machines = [{k: m.get(k) for k in ("name", "state")} for m in q.get("machines", []) if isinstance(m, dict)]
-        items = self.outbox.items()[-20:]
+        items = self.outbox.items()
+        waiting = sum(i["state"] in WAITING for i in items) if self.paired else 0
+        items = items[-20:]
+        if not self.paired:
+            # Unpaired: what was exported for that shop will not go to the next one.
+            items = [dict(i, state="failed", reason="earlier-pairing") if i["state"] in WAITING and i.get("pairing")
+                     else i for i in items]
         with self._lock:
             again = set(self._again)            # pressed, and the worker has not got to it yet
         items = [dict(i, state="new", reason=None) if i["id"] in again and i["state"] == "failed" else i
@@ -535,7 +632,8 @@ class Controller:
             "shop": (q.get("shop") or {}).get("name") if isinstance(q.get("shop"), dict) else None,
             "jobs": jobs, "more": q.get("more"), "machines": machines,
             "inboxWaiting": (q.get("inbox") or {}).get("waiting") if isinstance(q.get("inbox"), dict) else None,
-            "sent": sent, "problem": self.problem,
+            "sent": sent, "waiting": waiting,   # Unpair asks first while files wait
+            "problem": "stranger" if self.stranger else self.problem,
             # host:port as the person typed it, to start "Change address" from.
             "address": self.paired.base.split("://", 1)[-1] if self.paired else None,
             "noStep": bool(self.paired) and self.step_missing is True,

@@ -241,6 +241,14 @@ class OutboxTests(unittest.TestCase):
         gone = self.box.step(FakeShop(announce=[OSError()]))
         self.assertEqual((gone["state"], gone["reason"]), ("failed", "gave-up"))
 
+    def test_an_unsigned_refusal_waits_and_a_signed_one_fails(self):
+        self.box.add(self.export)
+        for status, reason in ((0, "not-paired"), (404, "refused"), (403, "connector-only")):
+            self.assertEqual(self.box.step(FakeShop(announce=[ShopError(status, reason)]))["state"], "new")
+            self.clock.t += 3600
+        signed = ShopError(403, "connector-only", body={"reason": "connector-only"})
+        self.assertEqual(self.box.step(FakeShop(announce=[signed]))["state"], "failed")
+
     def test_a_server_error_waits(self):
         self.box.add(self.export)
         self.box.drain(FakeShop(announce=[ShopError(500, "error")]))

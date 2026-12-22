@@ -10,6 +10,7 @@ given goes through the plugin's real client (pairing, signing, sealing) and
 app.Controller, as the price grant and as the cost grant.
 """
 
+import dataclasses
 import json
 import os
 import shutil
@@ -350,6 +351,31 @@ class KhaytLan024(unittest.TestCase):
         self.assertIsNone(c.move(same))
         self.assertEqual(c._load_paired().base, same)
         self.assertIn("scopes", c.shop().whoami())
+
+    def test_another_khayt_at_the_old_address_gets_nothing_and_deletes_nothing(self):
+        class Another(unittest.TestCase):
+            setUpClass = classmethod(KhaytLanServer.setUpClass.__func__)
+            _stop_server = classmethod(KhaytLanServer._stop_server.__func__)
+            cmd = classmethod(KhaytLanServer.cmd.__func__)
+        Another.setUpClass()
+        self.addCleanup(Another.doClassCleanups)
+        c = app.Controller(os.path.join(self.tmp, "plugin-stranger"), shop_factory=transport.Shop)
+        self.addCleanup(c.stop)
+        c.paired = dataclasses.replace(self.controller.paired, base=Another.base)
+        c._save_paired(c.paired)
+        path = os.path.join(self.tmp, "Stranger.gcode")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("; khayt-orca 0.2.4 another khayt\nG28\nG1 X40 Y40\n")
+        c.send(path)
+        c.deliver()
+        c.refresh_queue()
+        self.assertTrue(c.stranger)
+        self.assertIsNotNone(c._load_paired())
+        self.assertFalse([n for _, _, names in os.walk(os.path.join(Another.tmp, "khayt")) for n in names
+                          if n.startswith("Stranger")])
+        self.assertIsNone(c.move(self.base))
+        c.deliver()
+        self.assertEqual(c.view()["sent"][0]["state"], "done")
 
     def test_a_file_whose_answer_was_lost_is_in_the_inbox_once(self):
         c = self.controller
