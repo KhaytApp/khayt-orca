@@ -23,6 +23,7 @@ import hmac
 import json
 import re
 import secrets
+import sys
 import time
 import http.client
 import urllib.parse
@@ -184,16 +185,31 @@ def _http(method: str, url: str, body: Optional[bytes] = None, headers: Optional
         conn.close()
 
 
-def reach(base: str, timeout: float = 3.0) -> None:
-    """Open (and close) one connection to the Mac. Call it on OrcaSlicer's main
-    thread before pairing: there Orca can ask the user about this host inline and
-    remember the answer. Asked first from a background thread, Orca refuses the
-    connection at once and only queues its question (PermissionError here).
-    """
+def _host_port(base: str):
     u = urllib.parse.urlsplit(base)
     if u.scheme != "http" or not u.hostname:
         raise ValueError("the shop's address is http://host:port on this network")
-    conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
+    return u.hostname, u.port or 80
+
+
+def ask(base: str) -> None:
+    """Have OrcaSlicer ask the user about this host, and connect to nothing. Call it on Orca's
+    main thread before the first request: only there can Orca ask inline and remember the
+    answer (PermissionError: No). Asked first from a background thread, Orca refuses the
+    connection at once and only queues its question.
+
+    Orca judges the `http.client.connect` event, by its host (PluginAuditManager.cpp, v2.5.1 to
+    v2.5.4), so this raises that event as http.client would. A real connection from here would
+    freeze OrcaSlicer's window while a name is looked up or a dead address times out."""
+    host, port = _host_port(base)
+    sys.audit("http.client.connect", None, host, port)
+
+
+def reach(base: str, timeout: float = 3.0) -> None:
+    """Open (and close) one connection to the Mac, to say soon that nobody is there.
+    It waits for the network: never on OrcaSlicer's main thread (`ask` goes there)."""
+    host, port = _host_port(base)
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         conn.connect()
     finally:

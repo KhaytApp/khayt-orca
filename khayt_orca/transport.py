@@ -121,8 +121,13 @@ def file_sha256(path: str) -> str:
 
 # --- the client --------------------------------------------------------------
 
+# What a Khayt that does not know this device says, always unsigned: it has no key for it.
+UNKNOWN_DEVICE = ("device-unknown", "device-revoked")
+
+
 class ShopError(Exception):
-    """The Mac said no (`reason` from its answer), or the answer could not be trusted."""
+    """The Mac said no (`reason` from its answer), or the answer could not be trusted.
+    `signed`: the refusal itself was signed with this pairing's key."""
 
     def __init__(self, status: int, reason: str, retry_after: Optional[int] = None, body: Optional[dict] = None):
         super().__init__(f"{status} {reason}")
@@ -130,6 +135,21 @@ class ShopError(Exception):
         self.reason = reason
         self.retry_after = retry_after
         self.body = body or {}
+        self.signed = body is not None
+
+    @property
+    def stranger(self) -> bool:
+        """Whoever is at this address does not know this device, and cannot prove it is the
+        shop: another Khayt that got the address, or the shop's own after it removed us."""
+        return not self.signed and self.reason in UNKNOWN_DEVICE
+
+
+class NotPaired(ShopError):
+    """The address or the pairing changed while something was under way: nothing more goes
+    to the old one."""
+
+    def __init__(self):
+        super().__init__(0, "not-paired")
 
 
 @dataclass

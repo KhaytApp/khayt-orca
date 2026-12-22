@@ -4,8 +4,13 @@ Each item is a folder under the plugin's storage: `item.json` and a copy of the
 file (Orca may delete its own export). `step()` moves one item one step on:
 
     new ──announce──► announced ──upload──► done
-      ▲                   │
-      └── slice expired ──┘   (the Mac forgot it: announce again)
+      ▲                   │                  ▲
+      │        refused: Khayt expects no file for that id
+      │                   ▼                  │
+      └── it expired ── asking ── it has it ─┘
+
+"Send again" on a failed file starts at `asking` too when Khayt gave it an id, so the
+same file cannot land in the inbox twice.
 
 The Mac answers `duplicate` when the same bytes are already in its inbox: that
 is done too. A busy Mac (any 5xx), a rate limit (429), no network or a shop that has
@@ -31,13 +36,20 @@ import uuid
 from typing import Callable, List, Optional
 
 from . import capture as capture_mod
-from .transport import ShopError
+from .transport import NotPaired, ShopError
 
 BACKOFF = (10, 30, 60, 300, 900)
 MAX_HASH_RETRIES = 1
 GIVE_UP_AFTER = 7 * 24 * 3600
 KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
 KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
+WAITING = ("new", "asking", "announced")
+HELD = ("connectors-off", "stranger")   # nobody here can help it: the 7 days stand still
+# Khayt remembers a file that left its inbox for a week, then forgets it.
+KHAYT_REMEMBERS = 7 * 24 * 3600
+# Not sent, and sending the same file again cannot change that.
+# ("earlier-pairing" is the controller's to judge: it knows which pairing this is.)
+NEVER_AGAIN = ("wrong-kind", "too-large", "file-gone", "device-revoked", "device-unknown")
 
 
 class Outbox:
@@ -54,7 +66,7 @@ class Outbox:
 
     def _save(self, item: dict) -> None:
         path = os.path.join(self._dir(item["id"]), "item.json")
-        tmp = path + ".tmp"
+        tmp = "%s.%d.tmp" % (path, os.getpid())     # two OrcaSlicer windows share this folder
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(item, f)
         os.replace(tmp, path)
@@ -105,7 +117,11 @@ class Outbox:
         (`shutil.rmtree` opens folders by file descriptor, which Orca asks about and
         refuses off the main thread). Anything else in the folder stays, and so does it."""
         folder = self._dir(item_id)
-        for name in (os.path.basename(file), "item.json.tmp", "item.json"):
+        try:
+            left = [n for n in os.listdir(folder) if n.startswith("item.json.") and n.endswith(".tmp")]
+        except OSError:
+            left = []
+        for name in (os.path.basename(file), *left, "item.json"):
             self._remove(os.path.join(folder, name))
         try:
             os.rmdir(folder)
@@ -135,30 +151,83 @@ class Outbox:
     def hurry(self, reason: str) -> None:
         """What was waiting for `reason` is due now: the reason is gone."""
         for item in self.items():
-            if item["state"] in ("new", "announced") and item["reason"] == reason:
+            if item["state"] in WAITING and item["reason"] == reason:
                 self._held(item, False)
                 item["nextAt"], item["tries"] = 0, 0
                 self._save(item)
 
+    def hold(self, reason: str) -> bool:
+        """Everything waiting waits for `reason` now (until `hurry`), its 7 days standing still."""
+        changed = False
+        for item in self.items():
+            if item["state"] in WAITING and item["reason"] != reason:
+                self._held(item, True)
+                item["reason"] = reason
+                self._save(item)
+                changed = True
+        return changed
+
+    # -- "Send again" -----------------------------------------------------------
+
+    def can_send_again(self, item: dict) -> bool:
+        return (item["state"] == "failed" and item.get("reason") not in NEVER_AGAIN
+                and os.path.exists(os.path.join(self._dir(item["id"]), os.path.basename(item["file"]))))
+
+    def again(self, item_id: str) -> bool:
+        """The person asked to send a failed file again. If Khayt gave it an id, Khayt is asked
+        about that id first (`asking`): it may have the file already, its answer lost."""
+        for item in self.items():
+            if item["id"] == item_id and self.can_send_again(item):
+                if item["reason"] == "maybe-there":     # the row said so; they pressed again
+                    item["sliceId"] = None
+                    item.pop("lostAt", None)
+                item.update(state="asking" if item.get("sliceId") else "new", reason=None, nextAt=0,
+                            tries=0, hashRetries=0, waitsFrom=self.clock())
+                item.pop("heldAt", None)
+                self._save(item)
+                return True
+        return False
+
+    def _ask(self, item: dict, shop) -> None:
+        """What Khayt says about the id this file was given: it has it (done), it still waits
+        for it (upload), or it does not know it."""
+        try:
+            state = shop.slice_state(item["sliceId"])
+        except ShopError as e:
+            if e.reason != "unknown-slice" or not e.signed:
+                raise                           # only the shop itself can say it has no such file
+            state = None
+        if state in ("in-inbox", "left-inbox"):
+            item.update(state="done", reason=None, macState=state)
+        elif state == "awaiting-file":
+            item.update(state="announced", reason=None)
+        elif state is None and self.clock() - item.get("lostAt", item["queuedAt"]) > KHAYT_REMEMBERS:
+            # (No `lostAt`: given up on by 0.2.3, which did not note it. Its age decides.)
+            # The file may have arrived, been taken, and been forgotten since: say so first.
+            item.update(state="failed", reason="maybe-there")
+        else:
+            item.update(state="new", sliceId=None, reason=None)     # expired: it never arrived
+            item.pop("lostAt", None)
+
     # -- delivery -------------------------------------------------------------
 
-    def due(self) -> Optional[dict]:
+    def due(self, mine: Callable[[dict], bool] = lambda item: True) -> Optional[dict]:
         now = self.clock()
         for item in self.items():
-            if item["state"] in ("new", "announced") and max(item["nextAt"], self._broken.get(item["id"], (0, 0))[1]) <= now:
+            if item["state"] in WAITING and mine(item) and max(item["nextAt"], self._broken.get(item["id"], (0, 0))[1]) <= now:
                 return item
         return None
 
     def _held(self, item: dict, held: bool) -> None:
-        """The shop switched "Accept files" off: its choice, so the 7 days stand still from
-        the first answer that says so until the first one that does not."""
+        """The shop switched "Accept files" off, or the Khayt at its address does not know this
+        computer: the 7 days stand still from the first such answer until the first other one."""
         if held:
             item.setdefault("heldAt", self.clock())
         elif "heldAt" in item:
             item["waitsFrom"] = item.get("waitsFrom", item["queuedAt"]) + self.clock() - item.pop("heldAt")
 
     def _wait(self, item: dict, seconds: Optional[int], reason: str) -> dict:
-        self._held(item, reason == "connectors-off")
+        self._held(item, reason in HELD)
         item["tries"] += 1
         delay = seconds if seconds else BACKOFF[min(item["tries"] - 1, len(BACKOFF) - 1)]
         item["nextAt"] = self.clock() + delay
@@ -168,15 +237,23 @@ class Outbox:
             item["reason"] = "gave-up"
         return item
 
-    def step(self, shop) -> Optional[dict]:
+    def step(self, shop, prove: Callable[[], None] = lambda: None,
+             heard: Callable[[Exception], None] = lambda e: None,
+             mine: Callable[[dict], bool] = lambda item: True) -> Optional[dict]:
         """Move the next due item one step on. Returns it, or None when nothing is due.
+        `prove` runs before anything about the file is sent, and raises unless the shop at
+        this address has proved itself; `heard` is told of every failure; an item that is not
+        `mine` is left alone. When the pairing or its address changed meanwhile (NotPaired),
+        the item stays as it was and the round is over.
         A step that ends in something unforeseen, or cannot be saved (a full disk), raises; that
         item then waits as well (in memory), so it is not repeated at once or in the others' way."""
-        item = self.due()
+        item = self.due(mine)
         if item is None:
             return None
         try:
-            self._step(item, shop)
+            self._step(item, shop, prove, heard)
+        except NotPaired:
+            return None
         except Exception:
             times = self._broken.get(item["id"], (0, 0))[0]
             self._broken[item["id"]] = (times + 1, self.clock() + BACKOFF[min(times, len(BACKOFF) - 1)])
@@ -184,9 +261,10 @@ class Outbox:
         self._broken.pop(item["id"], None)
         return item
 
-    def _step(self, item: dict, shop) -> None:
+    def _step(self, item: dict, shop, prove, heard) -> None:
         path = os.path.join(self._dir(item["id"]), item["file"])
         try:
+            prove()
             if item["state"] == "new":
                 got = shop.announce(item["capture"])
                 item["sliceId"] = got.get("sliceId")
@@ -196,22 +274,44 @@ class Outbox:
                     item["state"] = "announced"
                 item["reason"], item["tries"] = None, 0   # progress: the next wait starts short
                 self._held(item, False)
+            elif item["state"] == "asking":
+                self._ask(item, shop)
+                self._held(item, False)
             else:
                 shop.upload(item["sliceId"], path, item["capture"]["file"]["sha256"])
                 item["state"] = "done"
                 item["reason"] = None
+        except NotPaired:
+            raise
         except ShopError as e:
-            if e.status == 404 and e.reason == "unknown-slice":
-                item["state"], item["sliceId"] = "new", None     # expired on the Mac: announce again
+            heard(e)
+            if item["state"] == "announced" and (e.status >= 500 or e.reason == "unsigned-answer" or (
+                    not e.signed and not e.stranger and e.reason not in ("connectors-off", "device-clock"))):
+                item.setdefault("lostAt", self.clock())           # it may have the file all the same
+            if e.stranger:
+                self._wait(item, None, "stranger")
+            elif e.signed and e.reason == "unknown-slice" and item["state"] == "announced":
+                item["state"] = "asking"                           # expired there, or forgotten: ask which
+            elif e.signed and e.reason == "not-awaiting-file" and item["state"] == "announced":
+                item["state"] = "asking"                           # it has the file, or is still taking it in
+                self._wait(item, None, "busy")
             elif e.status == 422 and e.reason == "hash-mismatch" and item["hashRetries"] < MAX_HASH_RETRIES:
                 item["hashRetries"] += 1                           # the bytes changed in flight: once more
             elif e.status == 429 or e.status >= 500 or e.reason in ("unsigned-answer", "connectors-off"):
                 self._wait(item, e.retry_after, e.reason)
             elif e.status == 401 and e.reason in ("device-clock",):
                 self._wait(item, 5, e.reason)
+            elif not e.signed and e.status in (401, 403, 404, 421):
+                # Not proved to be the shop's own answer, so its words are not kept either.
+                self._wait(item, None, "unsigned-answer")
             else:
                 item["state"], item["reason"] = "failed", e.reason
+                if "lostAt" not in item:
+                    item["sliceId"] = None                         # refused, so not there: nothing to ask about
         except OSError as e:
+            heard(e)
+            if item["state"] == "announced" and not isinstance(e, FileNotFoundError):
+                item.setdefault("lostAt", self.clock())           # it may have arrived
             self._wait(item, None, "offline" if not isinstance(e, FileNotFoundError) else "file-gone")
             if isinstance(e, FileNotFoundError) and not os.path.exists(path):
                 item["state"] = "failed"
@@ -219,12 +319,14 @@ class Outbox:
             item["doneAt"] = self.clock()
         self._save(item)
 
-    def drain(self, shop, limit: int = 20) -> List[dict]:
+    def drain(self, shop, limit: int = 20, **checks) -> List[dict]:
         """Steps until nothing is due (or `limit` steps): what the worker thread runs."""
         moved = []
         for _ in range(limit):
-            item = self.step(shop)
+            item = self.step(shop, **checks)
             if item is None:
                 break
             moved.append(item)
+            if item["reason"] == "stranger":
+                break                           # the others would go to the same stranger
         return moved
