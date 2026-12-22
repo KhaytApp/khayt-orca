@@ -196,6 +196,44 @@ class OutboxTests(unittest.TestCase):
         for p in (note, loose, self.export, os.path.join(odd, "item.json")):
             self.assertTrue(os.path.exists(p), p)
 
+    def test_one_file_that_breaks_the_step_does_not_hold_up_the_others(self):
+        bad, good = self.box.add(self.export), self.box.add(self.export, name="b.gcode")
+
+        class Shop(FakeShop):
+            def announce(shop, capture):
+                if capture["id"] == bad["capture"]["id"]:
+                    raise TypeError("not expected")
+                return FakeShop.announce(shop, capture)
+        shop = Shop(announce=[{"sliceId": "S2", "state": "awaiting-file"}], upload=[{"state": "in-inbox"}])
+        with self.assertRaises(TypeError):
+            self.box.drain(shop)
+        self.box.drain(shop)
+        states = {i["id"]: i["state"] for i in self.box.items()}
+        self.assertEqual((states[bad["id"]], states[good["id"]]), ("new", "done"))
+        self.assertIsNone(self.box.due(), "the broken one waits")
+        self.clock.t += 11
+        self.assertEqual(self.box.due()["id"], bad["id"], "and is tried again")
+
+    def test_a_full_disk_is_not_tried_every_few_seconds(self):
+        self.box.add(self.export)
+        save, asked = self.box._save, []
+
+        def full(item):
+            raise OSError(28, "No space left on device")
+        self.box._save = full
+        for _ in range(60):                 # five minutes of the worker's rounds
+            try:
+                if self.box.step(FakeShop(announce=[{"sliceId": "S1", "state": "awaiting-file"}])) is not None:
+                    self.fail("nothing was saved")
+            except OSError:
+                asked.append(self.clock.t)
+            self.clock.t += 5
+        self.assertLessEqual(len(asked), 4, asked)
+        self.box._save = save
+        self.clock.t += 900
+        self.box.drain(FakeShop(announce=[{"sliceId": "S1", "state": "awaiting-file"}], upload=[{"state": "in-inbox"}]))
+        self.assertEqual(self.box.items()[0]["state"], "done", "sent once there is room")
+
     def test_storage_names_avoid_what_orcas_audit_hook_refuses(self):
         self.box.add(self.export)
         for dirpath, dirs, files in os.walk(self.box.root):

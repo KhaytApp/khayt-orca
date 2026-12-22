@@ -74,7 +74,9 @@ def reply_mac(key: bytes, nonce: str, status: int, body: bytes) -> str:
 
 
 def reply_is_signed(key: bytes, nonce: str, status: int, body: bytes, sent: Optional[str]) -> bool:
-    return bool(sent) and hmac.compare_digest(reply_mac(key, nonce, status, body), sent)
+    # As bytes: compare_digest raises on a non-ASCII str, and anyone on the Wi-Fi can send one.
+    return bool(sent) and hmac.compare_digest(reply_mac(key, nonce, status, body).encode("utf-8"),
+                                              sent.encode("utf-8", "replace"))
 
 
 def seal_key(key: bytes, connector_id: str) -> bytes:
