@@ -231,6 +231,8 @@ else:
 
 
 def pair():
+    if MODE != "urllib":
+        pairing.reach(base)    # plugin.py does this first, on the same thread
     # The real pairing (keys, the commit) until the stand-in's {} stops it.
     try:
         pairing.pair_on_lan(base, "OrcaSlicer", "0.1.0", lambda check: None, http=http, sleep=lambda s: None)
@@ -281,7 +283,7 @@ def work():
 
 
 if MODE != "urllib":
-    pairing.reach(base)        # the Pair click, on Orca's main thread (plugin.py)
+    pairing.ask(base)          # the Pair click, on Orca's main thread (plugin.py)
 paired_run = on_thread(pair)
 work_run = on_thread(work)
 for name, run_ in (("pair", paired_run), ("work", work_run)):

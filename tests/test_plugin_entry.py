@@ -124,7 +124,7 @@ class OrcaExport(Entry):
 
     def test_a_pairing_that_fails_in_any_way_gives_the_button_back(self):
         import time
-        self.plugin.pairing.reach = lambda base: None
+        self.plugin.pairing.reach = self.plugin.pairing.ask = lambda base: None
         t = self.plugin._Tab()
         deliver(t, {"type": "pair", "address": "https://192.0.2.20"})
         self.assertEqual(t.sent[-1], {"type": "pair-failed", "reason": "address"})
@@ -165,22 +165,65 @@ class OrcaExport(Entry):
         self.assertFalse(t.sent[-1]["view"]["noStep"])
         orca.host = host
 
+    @staticmethod
+    def wait(t):
+        import time
+        for _ in range(100):
+            if getattr(t, "sent", None):
+                break
+            time.sleep(0.05)
+        return t.sent[-1]
+
+    def test_a_dead_address_never_holds_orcas_window(self):
+        # Orca hands the tab's messages over on its main thread: nothing there may wait for the
+        # network. Only the question goes from there (the event Orca judges), never a connection.
+        import socket
+        import threading
+        import time
+        main, opened, asked = threading.current_thread(), [], []
+
+        def slow(address, *a, **kw):
+            opened.append(threading.current_thread())
+            time.sleep(0.4)
+            raise TimeoutError()
+        real, socket.create_connection = socket.create_connection, slow
+        self.addCleanup(setattr, socket, "create_connection", real)
+        sys.addaudithook(lambda event, args: asked.append((args[1], threading.current_thread()))
+                         if event == "http.client.connect" and args[1] == "192.0.2.77" else None)
+        for kind in ("pair", "move"):
+            t = self.plugin._Tab()
+            t.sent = []
+            before = time.monotonic()
+            deliver(t, {"type": kind, "address": "192.0.2.77"})
+            self.assertLess(time.monotonic() - before, 0.3, kind)
+            self.assertIs(asked[0][1], main, "Orca can ask only on its main thread")
+            self.assertEqual(self.wait(t), {"type": kind + "-failed", "reason": "offline"})
+            asked.clear()
+        self.assertTrue(opened)
+        self.assertNotIn(main, opened)
+
     def test_change_address_always_answers(self):
         import time
         t, c = self.plugin._Tab(), self.plugin.controller()
         c.refresh_now = lambda: None
 
-        def reach(raises):
+        def says(raises):
             def go(base):
                 if raises:
                     raise raises
-            self.plugin.pairing.reach = go
-        for raises, address, reason in ((None, "https://x", "address"), (PermissionError(), "192.0.2.35", "permission"),
-                                        (ConnectionRefusedError(), "192.0.2.35", "offline")):
-            reach(raises)
+            return go
+        for ask, reach, address, reason in (
+                (None, None, "https://x", "address"), (PermissionError(), None, "192.0.2.35", "permission"),
+                (None, PermissionError(), "192.0.2.35", "permission"),
+                (None, ConnectionRefusedError(), "192.0.2.35", "offline")):
+            self.plugin.pairing.ask, self.plugin.pairing.reach = says(ask), says(reach)
+            t.sent = []
             deliver(t, {"type": "move", "address": address})
-            self.assertEqual(t.sent[-1], {"type": "move-failed", "reason": reason})
-        reach(None)
+            self.assertEqual(self.wait(t), {"type": "move-failed", "reason": reason})
+            t.sent = []
+            deliver(t, {"type": "pair", "address": address})
+            self.assertEqual(self.wait(t), {"type": "pair-failed", "reason": reason})
+        self.plugin.pairing.ask = self.plugin.pairing.reach = says(None)
         tried = []
         for result, says in (("other", {"type": "move-failed", "reason": "other"}), (None, {"type": "moved"}),
                              (KeyError("odd"), {"type": "move-failed", "reason": "unsure"})):

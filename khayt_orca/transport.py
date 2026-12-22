@@ -144,6 +144,14 @@ class ShopError(Exception):
         return not self.signed and self.reason in UNKNOWN_DEVICE
 
 
+class NotPaired(ShopError):
+    """The address or the pairing changed while something was under way: nothing more goes
+    to the old one."""
+
+    def __init__(self):
+        super().__init__(0, "not-paired")
+
+
 @dataclass
 class Answer:
     status: int

@@ -60,6 +60,7 @@ class Controller:
         self.clock = clock
         os.makedirs(root, exist_ok=True)
         self.outbox = Outbox(os.path.join(root, "outbox"), clock=clock)
+        self._paired_stamp = self._stamp()      # which pairing.json `paired` was read from
         self.paired: Optional[pairing.Paired] = self._load_paired()
         self.lang = read_lang(root)
         self.queue: Optional[dict] = None
@@ -118,19 +119,21 @@ class Controller:
         answer must not be able to delete it."""
         return self.paired is not None and self._stranger_for is self.paired
 
-    def _prove(self) -> None:
-        """One signed question with nothing in it, unless the shop has already proved itself.
-        Raises what went wrong."""
-        p = self.paired
-        if p is None:
-            raise transport.ShopError(0, "not-paired")
+    def _prove(self, p) -> None:
+        """One signed question with nothing in it to the address of pairing `p`, unless the
+        shop has already proved itself there. Raises what went wrong; NotPaired when `p` is no
+        longer this computer's pairing or address: what was meant for it goes nowhere."""
+        if p is None or self.paired is not p:
+            raise transport.NotPaired()
         if self._proved_for is p:
             return
         try:
-            self.shop_factory(p.base, p).whoami()
+            self._shop_of(p).whoami()
         except (transport.ShopError, OSError) as e:
             self._heard(p, e)
             raise
+        if self.paired is not p:
+            raise transport.NotPaired()
         self._proved(p)
 
     def _proved(self, p) -> None:
@@ -155,6 +158,9 @@ class Controller:
                 self._price_seq += 1
             if new:
                 self._changed()
+        elif self.stranger and isinstance(e, OSError):
+            self._stranger_for = None           # nobody is there now: "offline" says it
+            self._changed()
 
     # -- pairing ----------------------------------------------------------------
 
@@ -165,6 +171,38 @@ class Controller:
         except (OSError, ValueError, KeyError):
             return None
 
+    def _stamp(self):
+        """Tells one saved pairing.json from the next (None: there is none)."""
+        try:
+            st = os.stat(os.path.join(self.root, PAIRED_FILE))
+        except FileNotFoundError:
+            return None
+        return st.st_mtime_ns, st.st_size, st.st_ino
+
+    def _reload(self) -> None:
+        """Another OrcaSlicer window paired again, moved or unpaired: follow it. Each window
+        reads the pairing at its start, and all of them share the one file."""
+        with self._lock:
+            try:
+                stamp = self._stamp()
+                if stamp == self._paired_stamp:
+                    return
+                p = None
+                if stamp is not None:
+                    with open(os.path.join(self.root, PAIRED_FILE), encoding="utf-8") as f:
+                        p = pairing.Paired.from_json(json.load(f))
+            except (OSError, ValueError, KeyError, TypeError):
+                return                          # not readable now: keep this one, look again later
+            self._paired_stamp = stamp
+            if p == self.paired:
+                return
+            self.paired = p
+            self.queue, self.etag, self.problem = None, None, None
+            self._forget_price()
+            self._moved = p is not None
+        self._wake.set()
+        self._changed()
+
     def _save_paired(self, p: Optional[pairing.Paired]) -> None:
         path = os.path.join(self.root, PAIRED_FILE)
         if p is None:
@@ -172,6 +210,7 @@ class Controller:
                 os.remove(path)
             except FileNotFoundError:
                 pass
+            self._paired_stamp = None
             return
         tmp = path + ".tmp"
         # open() by PATH (owner-only via the opener): Orca asks about an open of a
@@ -180,6 +219,7 @@ class Controller:
                   opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
             json.dump(p.to_json(), f)
         os.replace(tmp, path)
+        self._paired_stamp = self._stamp()
 
     def pair(self, base: str, name: str, show_check: Callable[[str], None]) -> None:
         """Runs the whole v2 pairing (blocking: call from a thread). Raises PairingError."""
@@ -224,6 +264,7 @@ class Controller:
         return None
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
+        self._reload()
         if tell_the_mac and self.paired and not self.stranger:
             try:
                 self.shop().unpair()
@@ -239,7 +280,11 @@ class Controller:
     def shop(self):
         if not self.paired:
             raise transport.ShopError(0, "not-paired")
-        return self.shop_factory(self.paired.base, self.paired)
+        return self._shop_of(self.paired)
+
+    def _shop_of(self, p):
+        """The shop at the address of pairing `p`, whatever `paired` is by now."""
+        return self.shop_factory(p.base, p)
 
     # -- the tab's language -----------------------------------------------------------
 
@@ -266,6 +311,7 @@ class Controller:
     def send(self, gcode_path: str, name: Optional[str] = None, **capture_kw) -> dict:
         """After an export: queue the file (copied, under `name` if given) and wake the worker.
         Never blocks on the network."""
+        self._reload()
         with self._lock:
             under = self.paired.device_id if self.paired else ""
         item = self.outbox.add(gcode_path, name=name, pairing=under, **capture_kw)
@@ -289,7 +335,7 @@ class Controller:
         under = item.get("pairing")
         return bool(under) and bool(self.paired) and under != self.paired.device_id
 
-    def _hold_earlier(self) -> bool:
+    def _hold_earlier(self, now: pairing.Paired) -> bool:
         """Files still waiting from an earlier pairing are never sent to this one: a file
         only goes to the shop it was exported for. A waiting file with no pairing (exported
         while unpaired, or before 0.2.3) is taken by this pairing."""
@@ -297,11 +343,11 @@ class Controller:
         for item in self.outbox.items():
             if item["state"] not in WAITING:
                 continue
-            if self._earlier(item):
+            if not item.get("pairing"):
+                self.outbox.mark(item["id"], pairing=now.device_id)
+            elif item["pairing"] != now.device_id:
                 self.outbox.mark(item["id"], state="failed", reason="earlier-pairing", sliceId=None)
                 held = True
-            elif not item.get("pairing"):
-                self.outbox.mark(item["id"], pairing=self.paired.device_id)
         return held
 
     def _can_send_again(self, item: dict) -> bool:
@@ -326,8 +372,11 @@ class Controller:
             self._again.difference_update(asked)
 
     def deliver(self) -> list:
-        """One round of the outbox (what the worker runs)."""
-        if not self.paired:
+        """One round of the outbox (what the worker runs). All of it goes to the one address
+        that was proved; a new address or pairing ends the round, and the next one goes there."""
+        self._reload()
+        asked = self.paired
+        if not asked:
             return []
         self._take_again()
         if self._moved:
@@ -340,16 +389,16 @@ class Controller:
         if self._switched_on:
             self._switched_on = False
             self.outbox.hurry("connectors-off")
-        held = self._hold_earlier()
-        if held:
-            self._changed()
         if self.stranger:
             if self.outbox.hold("stranger"):
                 self._changed()
             return []
-        asked = self.paired
+        if self._hold_earlier(asked):
+            self._changed()
         try:
-            moved = self.outbox.drain(self.shop(), prove=self._prove, heard=lambda e: self._heard(asked, e))
+            moved = self.outbox.drain(self._shop_of(asked), prove=lambda: self._prove(asked),
+                                      heard=lambda e: self._heard(asked, e),
+                                      mine=lambda i: i.get("pairing") == asked.device_id)
         except OSError:
             moved = []
         if self.stranger:
@@ -361,14 +410,17 @@ class Controller:
     def refresh_queue(self, now: bool = False) -> Optional[dict]:
         """Ask for the queue (ETag: an unchanged queue costs the Mac nothing). With a stranger
         at the address, only ask whether the shop is back, and seldom (`now`: the person asked)."""
+        self._reload()
         asked = self.paired
         if not asked:
             return None
         if self.stranger and not now and self.clock() - self._stranger_at < STRANGER_EVERY:
             return self.queue
         try:
-            self._prove()
-            snap, etag = self.shop().queue(self.etag)
+            self._prove(asked)
+            snap, etag = self._shop_of(asked).queue(self.etag)
+            if self.paired is not asked:
+                raise transport.NotPaired()     # another shop's queue by now
             if snap is not None:
                 self.queue, self.etag = snap, etag
             if self.problem == "khayt-switched-off":
@@ -384,14 +436,18 @@ class Controller:
             elif self.stranger:
                 self.problem = None             # the notice says it
             elif e.signed and e.reason in transport.UNKNOWN_DEVICE:
-                self.forget_pairing(tell_the_mac=False)
-                self.problem = "unpaired"
+                self._reload()                  # not if another window has paired again since
+                if self.paired is asked:
+                    self.forget_pairing(tell_the_mac=False)
+                    self.problem = "unpaired"
             elif e.status == 403 and e.reason == "connectors-off":
                 # The shop's "Accept files from slicers" is off: both Khayt apps
                 # answer 403 {"reason":"connectors-off"} on every connector route.
                 # Said in the plugin's own words, never the server's English (each
                 # app names its own place for the switch).
                 self.problem = "khayt-switched-off"
+            elif not e.signed and e.reason != "device-clock":
+                self.problem = "unsigned-answer"    # anyone's words: never shown
             elif e.status == 404:
                 # Paired, signed, and the route is not there at all: a Khayt
                 # older than compat.MIN_KHAYT_MAC / MIN_KHAYT_DESKTOP (one that
@@ -421,11 +477,11 @@ class Controller:
             if now - item.get("checkedAt", 0) < SLICE_CHECK_EVERY:
                 continue
             try:
-                self._prove()
-                state = self.shop().slice_state(item["sliceId"])
+                self._prove(paired)
+                state = self._shop_of(paired).slice_state(item["sliceId"])
             except transport.ShopError as e:
                 self._heard(paired, e)
-                if e.reason != "unknown-slice":
+                if e.reason != "unknown-slice" or not e.signed:
                     if self._proved_for is not self.paired:
                         break                   # not the shop, for now: no more questions
                     continue
@@ -458,7 +514,7 @@ class Controller:
         if self.stranger:
             return self.scopes                  # refresh_queue asks whether the shop is back
         try:
-            got = self.shop().whoami().get("scopes")
+            got = self._shop_of(paired).whoami().get("scopes")
         except (transport.ShopError, OSError) as e:
             self._heard(paired, e)
             # Unknown now: keep what was known, but not a price on screen for long.
@@ -519,8 +575,8 @@ class Controller:
         # The old figure is for another quantity or another moment: never shown meanwhile.
         self._set_price(seq, {"state": "asking", "qty": q})
         try:
-            self._prove()
-            answer = self.shop().price(price.request(plate, q))
+            self._prove(paired)
+            answer = self._shop_of(paired).price(price.request(plate, q))
             block = price.read(answer, q, scopes, plate)
         except transport.ShopError as e:
             self._heard(paired, e)
@@ -592,17 +648,17 @@ class Controller:
     def _mark_same(sent: list, items: list) -> None:
         """The same bytes exported again: Khayt keeps one inbox file (it dedupes on the
         SHA-256), so the later row says "Same file as …" instead of a second "In the inbox".
-        Only while the earlier one is still waiting in the inbox: once the shop has taken
-        it, the same bytes again are a new inbox file."""
+        Only while Khayt has the earlier one, still in the inbox: before that nothing is
+        there yet, and once the shop has taken it, the same bytes again are a new file."""
         waiting = {}
         for row, item in zip(sent, items):
             sha = ((item.get("capture") or {}).get("file") or {}).get("sha256")
             if not sha or item["state"] == "failed":
                 continue
             first = waiting.get(sha)
-            if first is not None and first["state"] != "failed" and first.get("shop") not in SETTLED:
+            if first is not None:
                 row["sameAs"] = first["file"]
-            elif row.get("shop") not in SETTLED:
+            elif row["state"] == "done" and row.get("shop") not in SETTLED:
                 waiting[sha] = row
 
     def view(self) -> dict:
@@ -626,6 +682,9 @@ class Controller:
                  "again": self._can_send_again(i),
                  "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
                 for i in items]
+        for row in sent:
+            if row["again"] and row["reason"] == "earlier-pairing":
+                row["reason"] = "other"         # put aside by a window still on an old pairing: it is this shop's
         self._mark_same(sent, items)
         return {
             "paired": bool(self.paired),

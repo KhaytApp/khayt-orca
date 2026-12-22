@@ -256,7 +256,7 @@ class ControllerTests(unittest.TestCase):
         pathlib.Path(p).write_text("G28\n", encoding="utf-8")
         self.c.send(p)
         self.c.deliver()
-        FakeShop.slice_states = [ShopError(404, "unknown-slice")]
+        FakeShop.slice_states = [ShopError(404, "unknown-slice", body={})]
         self.c.refresh_sent()
         self.assertEqual(self.c.view()["sent"][0]["shop"], "gone")
 
@@ -279,13 +279,13 @@ class ControllerTests(unittest.TestCase):
     def test_a_404_says_update_khayt(self):
         # A route that is not there at all is a Khayt too old for the plugin:
         # one that is merely switched off says connectors-off instead.
-        FakeShop.queue_answer = ShopError(404, "error")
+        FakeShop.queue_answer = ShopError(404, "error", body={})
         self.c.refresh_queue()
         self.assertEqual(self.c.view()["problem"], "khayt-too-old")
         self.assertIsNotNone(self.c.paired)
 
     def test_another_403_is_not_taken_for_switched_off(self):
-        FakeShop.queue_answer = ShopError(403, "connector-only")
+        FakeShop.queue_answer = ShopError(403, "connector-only", body={})
         self.c.refresh_queue()
         self.assertEqual(self.c.view()["problem"], "connector-only")
 
@@ -434,6 +434,113 @@ class ControllerTests(unittest.TestCase):
         self.c.paired = None
         self.assertIs(self.c.view()["noStep"], False)
 
+    # -- review of 0.2.4 (Dec 22)
+
+    def _export(self, name="a.gcode", text="G28\n"):
+        p = os.path.join(self.tmp.name, name)
+        pathlib.Path(p).write_text(text, encoding="utf-8")
+        return self.c.send(p)
+
+    def test_an_unsigned_no_such_file_does_not_settle_a_sent_one(self):
+        self._export()
+        self.c.deliver()
+        FakeShop.slice_states = [ShopError(404, "unknown-slice")]
+        self.c.refresh_sent()
+        self.assertIsNone(self.c.view()["sent"][0]["shop"], "still in the inbox, as far as anyone knows")
+        FakeShop.slice_states = ["left-inbox"]
+        self.c.refresh_sent()
+        self.assertEqual(self.c.view()["sent"][0]["shop"], "left-inbox", "and asked about again")
+
+    def test_a_change_of_address_stops_the_round_and_nothing_more_goes_to_the_old_one(self):
+        went, c = [], self.c
+
+        class Shop(FakeShop):
+            def __init__(shop, base, paired):
+                shop.base, shop.calls = base, []
+
+            def announce(shop, capture):
+                went.append(shop.base)
+                if len(went) == 1:
+                    self.assertIsNone(c.move("http://192.0.2.35:3219"))     # saved while files go out
+                return FakeShop.announce(shop, capture)
+
+            def upload(shop, slice_id, path, sha):
+                went.append(shop.base)
+                return FakeShop.upload(shop, slice_id, path, sha)
+        c.shop_factory = Shop
+        for n in range(3):
+            self._export("%d.gcode" % n, "G28\nG1 X%d\n" % n)
+        c.deliver()
+        self.assertEqual(went, [PAIRED.base], "what was under way, and no more")
+        self.assertEqual({r["reason"] for r in c.view()["sent"]}, {None}, "the others were not touched")
+        c.deliver()
+        self.assertEqual(set(went[1:]), {"http://192.0.2.35:3219"})
+        self.assertEqual({r["state"] for r in c.view()["sent"]}, {"done"})
+
+    def test_an_answer_about_another_address_proves_nothing_here(self):
+        old = self.c.paired
+        self.c.move("http://192.0.2.35:3219")
+        FakeShop.calls.clear()
+        with self.assertRaises(ShopError):
+            self.c._prove(old)
+        self.assertEqual(FakeShop.calls, [])
+
+    def test_a_second_orca_window_follows_a_new_pairing(self):
+        import dataclasses
+        other = app.Controller(self.c.root, shop_factory=FakeShop)
+        fresh = dataclasses.replace(PAIRED, device_id="dev_PairedAgain000001")
+        self.c._save_paired(fresh)                          # window 1 paired again
+        self.c.paired = fresh
+        p = os.path.join(self.tmp.name, "b.gcode")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        item = other.send(p)
+        self.assertEqual(item["pairing"], fresh.device_id, "exported for the pairing there is now")
+        other.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+        self.c.forget_pairing()                             # and an unpairing
+        other.refresh_queue()
+        self.assertFalse(other.view()["paired"])
+
+    def test_a_second_window_cannot_put_this_ones_files_aside_for_good(self):
+        item = self._export()
+        # A window still on the old pairing (0.2.4 before this fix) said so of a file of this one.
+        self.c.outbox.mark(item["id"], state="failed", reason="earlier-pairing")
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["again"], row["reason"]), (True, "other"), "not another shop's")
+        self.c.send_again(item["id"])
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+    def test_a_pairing_file_that_cannot_be_read_unpairs_nobody(self):
+        path = os.path.join(self.c.root, app.PAIRED_FILE)
+        pathlib.Path(path).write_text("{", encoding="utf-8")
+        self.c.deliver()
+        self.assertEqual(self.c.paired, PAIRED)
+
+    def test_the_tab_never_shows_an_unsigned_reason(self):
+        for e in (ShopError(404, "You have been hacked"), ShopError(403, "call 555"), ShopError(421, "refused")):
+            FakeShop.queue_answer = e
+            self.c.refresh_queue()
+            self.assertEqual(self.c.view()["problem"], "unsigned-answer")
+        self._export()
+        shop = FakeShop("", PAIRED)
+        shop.announce = lambda capture: (_ for _ in ()).throw(ShopError(403, "call 555"))
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["reason"], "unsigned-answer")
+
+    def test_same_file_is_said_only_beside_one_khayt_has(self):
+        FakeShop.self_answer = ConnectionRefusedError()
+        self.c._proved_for = None
+        self._export("a.gcode")
+        self._export("b.gcode")
+        self.c.deliver()
+        self.assertNotIn("sameAs", self.c.view()["sent"][1], "neither was sent")
+        self.c.outbox.mark(self.c.outbox.items()[1]["id"], state="done")
+        self.assertFalse(any("sameAs" in r for r in self.c.view()["sent"]))
+        self.c.outbox.mark(self.c.outbox.items()[0]["id"], state="done")
+        self.assertEqual(self.c.view()["sent"][1]["sameAs"], "a.gcode")
+
     def test_unpair_tells_the_mac_then_forgets(self):
         self.c.forget_pairing()
         self.assertEqual(FakeShop.calls, ["unpair"])
@@ -542,6 +649,21 @@ class Stranger(unittest.TestCase):
         self.assertTrue(self.c.stranger)
         self.assertEqual({(r["state"], r["reason"]) for r in self.c.view()["sent"]}, {("new", "stranger")})
 
+    def test_the_notice_goes_when_the_address_goes_dark(self):
+        self.export()
+        self.c.deliver()
+        self.now += app.STRANGER_EVERY
+        FakeShop.self_answer = ConnectionRefusedError()
+        self.c.refresh_queue()
+        v = self.c.view()
+        self.assertEqual(v["problem"], "offline", "nobody is there to not know us")
+        self.c.deliver()
+        self.assertEqual([(r["state"], r["reason"]) for r in self.c.view()["sent"]], [("new", "offline")])
+        FakeShop.self_answer = None
+        self.now += 900
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
     def test_the_proof_is_asked_again_after_the_shop_was_unreachable(self):
         FakeShop.self_answer, FakeShop.queue_answer = None, ConnectionRefusedError()
         self.c.refresh_queue()                                  # proved, then gone
@@ -581,7 +703,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual(got["en"]["sent"][1], "b.gcode | Not sent · not a G-code file")
         self.assertEqual(got["en"]["sent"][0], "c.gcode | Not sent · couldn't be sent")
         self.assertEqual(got["ar"]["sent"][1], "b.gcode | لم يُرسَل · ليس ملف G-code")
-        self.assertEqual(got["ar"]["sent"][2], "a.gcode | أخذه المتجر")
+        self.assertEqual(got["ar"]["sent"][2], "a.gcode | أخذته الورشة")
         # The same bytes exported twice: Khayt keeps one inbox file, the row says so (Dec 17).
         self.assertEqual(got["en"]["sent"][3], "z.gcode | Same file as a.gcode, already in the inbox")
         self.assertEqual(got["ar"]["sent"][3], "z.gcode | مطابق لـ \u2066a.gcode\u2069، وهو في الصندوق بالفعل")
@@ -591,7 +713,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual(got["en"]["sent"][5],
                          "x.gcode | Not sent: exported while paired with another shop. Export again to send it here.")
         self.assertEqual(got["ar"]["sent"][5],
-                         "x.gcode | لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.")
+                         "x.gcode | لم يُرسَل: صُدِّر أثناء الإقران بورشة أخرى. صدِّره مرة أخرى لإرساله إلى هنا.")
         # Exported while "Accept files from slicers" is off: held, and the row says so.
         self.assertEqual(got["en"]["sent"][6], "h.gcode | Waiting: Khayt is not taking files from slicers")
         self.assertEqual(got["ar"]["sent"][6], "h.gcode | بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن")
@@ -614,9 +736,9 @@ class TabScript(unittest.TestCase):
             "none": ["", "No jobs in production yet."],
             "withJobs": "· 2 in the inbox, not yet jobs"})
         self.assertEqual(got["ar"]["emptyQueue"], {
-            "inbox": "", "jobs": ["لا أعمال بعد. في الصندوق ملف واحد ينتظر أن يجعله المتجر عملًا."],
-            "two": "", "twoJobs": ["لا أعمال بعد. في الصندوق ملفان ينتظران أن يجعلهما المتجر عملين."],
-            "twelve": ["لا أعمال بعد. في الصندوق 12 ملفًا تنتظر أن يجعلها المتجر أعمالًا."],
+            "inbox": "", "jobs": ["لا أعمال بعد. في الصندوق ملف واحد ينتظر أن تجعله الورشة عملًا."],
+            "two": "", "twoJobs": ["لا أعمال بعد. في الصندوق ملفان ينتظران أن تجعلهما الورشة عملين."],
+            "twelve": ["لا أعمال بعد. في الصندوق 12 ملفًا تنتظر أن تجعلها الورشة أعمالًا."],
             "none": ["", "لا أعمال قيد الإنتاج بعد."],
             "withJobs": "· في الصندوق 2، لم تصبح أعمالًا بعد"})
         self.assertEqual(got["ar"]["check"], "418 207")
@@ -671,7 +793,7 @@ class TabScript(unittest.TestCase):
         # Choosing Arabic: the whole tab at once, and the plugin is told.
         self.assertEqual(c["chosen"]["posted"], [{"type": "lang", "lang": "ar"}])
         self.assertEqual((c["chosen"]["dir"], c["chosen"]["lang"], c["chosen"]["value"]), ("rtl", "ar", "ar"))
-        self.assertEqual(c["chosen"]["words"], ["اللغة", "أرسل الملفات المقطّعة إلى صندوق متجرك.", "قائمة أعمال المتجر"])
+        self.assertEqual(c["chosen"]["words"], ["اللغة", "أرسل الملفات المقطّعة إلى صندوق ورشتك.", "قائمة أعمال الورشة"])
         self.assertEqual(c["chosen"]["chip"], "قيد الطباعة", "the queue redrawn in Arabic too")
         self.assertEqual(c["chosen"]["options"][0], "auto=تلقائي · English@ar", "Auto says what it follows")
         # A view sent before the plugin kept the choice does not flip it back.
@@ -754,7 +876,7 @@ class TabScript(unittest.TestCase):
                                           "after": [{"type": "qty", "qty": 5}]})
         self.assertIn("600", tab.HTML)
         self.assertEqual(ar["on"]["rows"], ["السعر | 124.50 ر.س", "3 × 41.50 ر.س · مقرَّب"])
-        self.assertEqual(ar["on"]["foot"], "سعّره خيط على حاسوب المتجر · بعض المعدّلات مفترضة")
+        self.assertEqual(ar["on"]["foot"], "سعّره خيط على حاسوب الورشة · بعض المعدّلات مفترضة")
         self.assertEqual(ar["cost"]["rows"][2:], ["التكلفة | 84.30 ر.س", "الهامش | 32.3% من السعر"])
         self.assertEqual(ar["unreachable"]["rows"], ["تعذّر الوصول إلى خيط · لا يُعرض سعر | إعادة المحاولة"])
         for lang in (en, ar):
@@ -786,7 +908,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["step"], {"unread": True, "there": True, "missing": False, "unpaired": True})
         self.assertEqual(en["sent"], ["a.gcode / Not sent · the shop's inbox is full | Send again",
                                       "b.gcode / Not sent · the shop may already have had this file | Send again"])
-        self.assertEqual(ar["sent"][0], "a.gcode / لم يُرسَل · صندوق المتجر ممتلئ | أرسل مرة أخرى")
+        self.assertEqual(ar["sent"][0], "a.gcode / لم يُرسَل · صندوق الورشة ممتلئ | أرسل مرة أخرى")
         self.assertEqual(en["pressed"], [{"type": "again", "id": "i1"}])
         self.assertEqual((en["version"], ar["version"]), ("Version 0.2.4", "الإصدار \u20660.2.4\u2069"))
         self.assertEqual(en["polled"], [{"type": "step"}], "looks at the preset only while paired and in view")
@@ -795,14 +917,23 @@ class TabScript(unittest.TestCase):
         self.assertEqual(s["rows"], ["c.gcode / Waiting: this Khayt doesn't know this computer"])
         self.assertEqual((s["unpair"], s["moveOpen"], s["after"]), ([{"type": "unpair"}], True, [True, False, False]))
         self.assertEqual((s["fresh"], ar["stranger"]["fresh"]),
-                         ("Not connected to your shop · showing 11:02", "غير متصل بمتجرك · المعروض من 11:02"))
+                         ("Not connected to your shop · showing 11:02", "غير متصل بورشتك · المعروض من 11:02"))
         self.assertEqual(en["waits"][:6], ["d.gcode / Waiting: " + w for w in (
-            "too large for the shop's inbox", "the shop's inbox is full", "not a G-code file",
-            "this computer's clock and Khayt's don't match", "couldn't check that the answer came from your shop",
+            "couldn't check that the answer came from your shop", "the shop's inbox is full",
+            "couldn't check that the answer came from your shop", "this computer's clock and Khayt's don't match", "couldn't check that the answer came from your shop",
             "Khayt didn't take it yet, trying again")])
         for row in en["waits"][6:]:
             self.assertNotIn("Waiting:", row)
-        self.assertEqual(ar["waits"][0], "d.gcode / بانتظار الإرسال: أكبر مما يقبله صندوق المتجر")
+        self.assertEqual(ar["waits"][0], "d.gcode / بانتظار الإرسال: تعذّر التحقق من أن الرد من ورشتك")
+        self.assertNotIn("متجر", js, "«متجر» is the online store in the Khayt apps; the shop is «ورشة»")
+        self.assertEqual(en["problems"], [
+            "Khayt didn't answer. Check that it is open on the shop's computer.",
+            "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",
+            "This Khayt cannot take files from OrcaSlicer. Update Khayt on the computer, then try again.",
+            "Khayt couldn't answer just now, trying again.", "Khayt couldn't answer just now, trying again.",
+            "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
+            "Khayt did not answer. Check the address and that Khayt is open, then click Pair again."])
+        self.assertEqual(ar["problems"][3], "لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.")
         u = en["unpair"]                    # asks first only while files wait (S4)
         self.assertEqual(u["words"][:2], ["One file is still waiting and won't be sent.", "2 files are still waiting and won't be sent."])
         self.assertEqual(ar["unpair"]["words"], ["ما زال ملف واحد بانتظار الإرسال، ولن يُرسَل.", "ما زال ملفان بانتظار الإرسال، ولن يُرسَلا.",

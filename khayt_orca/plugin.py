@@ -102,6 +102,11 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
         return orca.ExecutionResult.success(message="Queued for the Khayt inbox")
 
 
+def _why(e: Exception) -> str:
+    """Why an address could not be used, as the tab names it."""
+    return "permission" if isinstance(e, PermissionError) else "offline" if isinstance(e, OSError) else "address"
+
+
 class _Tab(orca.pages.PagesPluginCapabilityBase):
     visible = False
 
@@ -139,30 +144,25 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             c.step_missing = _step_missing()
             threading.Thread(target=c.refresh_now, daemon=True).start()
         elif kind == "pair":
-            # Here, on Orca's main thread, so Orca can ask about this host once
-            # and remember it; the pairing then runs on a thread.
+            # Here, on Orca's main thread, Orca asks about this host once and remembers it;
+            # everything that waits for the network runs on a thread.
             try:
                 base = pairing.shop_address(data.get("address"))
-                pairing.reach(base)
-            except PermissionError:
-                self.post_message({"type": "pair-failed", "reason": "permission"})
-                return
-            except ValueError:
-                self.post_message({"type": "pair-failed", "reason": "address"})
-                return
-            except OSError:
-                self.post_message({"type": "pair-failed", "reason": "offline"})
+                pairing.ask(base)
+            except (OSError, ValueError) as e:
+                self.post_message({"type": "pair-failed", "reason": _why(e)})
                 return
 
             def run():
                 try:
+                    pairing.reach(base)
                     c.pair(base, data.get("name") or "OrcaSlicer",
                            lambda check: self.post_message({"type": "check", "check": check}))
                     self.post_message({"type": "paired"})
                 except PairingError as e:
                     self.post_message({"type": "pair-failed", "reason": e.reason})
-                except OSError:
-                    self.post_message({"type": "pair-failed", "reason": "offline"})
+                except OSError as e:
+                    self.post_message({"type": "pair-failed", "reason": _why(e)})
                 except Exception:  # noqa: BLE001 - the Pair button must come back
                     self.post_message({"type": "pair-failed", "reason": "bad-answer"})
             threading.Thread(target=run, daemon=True).start()
@@ -172,20 +172,17 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             # As for pairing: Orca's question about the new address belongs on this thread.
             try:
                 base = pairing.shop_address(data.get("address"))
-                pairing.reach(base)
-            except PermissionError:
-                self.post_message({"type": "move-failed", "reason": "permission"})
-                return
-            except ValueError:
-                self.post_message({"type": "move-failed", "reason": "address"})
-                return
-            except OSError:
-                self.post_message({"type": "move-failed", "reason": "offline"})
+                pairing.ask(base)
+            except (OSError, ValueError) as e:
+                self.post_message({"type": "move-failed", "reason": _why(e)})
                 return
 
             def move():
                 try:
+                    pairing.reach(base)
                     why = c.move(base)
+                except OSError as e:
+                    why = _why(e)
                 except Exception:  # noqa: BLE001 - the Save button must come back
                     why = "unsure"
                 self.post_message({"type": "move-failed", "reason": why} if why else {"type": "moved"})
