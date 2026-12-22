@@ -44,7 +44,7 @@ GIVE_UP_AFTER = 7 * 24 * 3600
 KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
 KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
 WAITING = ("new", "asking", "announced")
-HELD = ("connectors-off", "stranger")   # nobody here can help it: the 7 days stand still
+HELD = ("connectors-off", "stranger", "permission")   # nobody here can help it: the 7 days stand still
 # Khayt remembers a file that left its inbox for a week, then forgets it.
 KHAYT_REMEMBERS = 7 * 24 * 3600
 # Not sent, and sending the same file again cannot change that.

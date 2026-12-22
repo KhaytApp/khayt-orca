@@ -25,6 +25,11 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
 6. To send files: in Process ▸ Others (Advanced on), under *Slicing Pipeline Plugin*, click
    **Add plugin** and pick **Khayt: send to inbox**. Then export the G-code as usual.
 
+**Updating:** in File ▸ Plugins delete the old version, install the new file and activate it.
+You stay paired. OrcaSlicer forgets what it allowed the old version, so it asks once more, in
+one box, for threads and your shop's address: answer **Yes**. Files that waited then go by
+themselves. After a No the plugin stays off and nothing is sent until you activate it again.
+
 The tab is in English or Arabic, following your computer's language (macOS: System Settings ▸
 General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language
 list has no Arabic, so the tab does not follow it.

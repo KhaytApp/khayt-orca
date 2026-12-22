@@ -49,6 +49,19 @@ def read_lang(root: str) -> str:
     return lang if lang in LANGUAGES else "auto"
 
 
+def read_paired(root: str) -> Optional[pairing.Paired]:
+    """The saved pairing; None when there is none or it cannot be read."""
+    try:
+        with open(os.path.join(root, PAIRED_FILE), encoding="utf-8") as f:
+            return pairing.Paired.from_json(json.load(f))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def files_wait(root: str) -> bool:
+    return any(i["state"] in WAITING for i in Outbox(os.path.join(root, "outbox")).items())
+
+
 class Controller:
     def __init__(self, root: str, *, version: str = compat.VERSION, slicer_version: str = "",
                  shop_factory: Callable[[str, "pairing.Paired"], object] = transport.Shop,
@@ -97,6 +110,11 @@ class Controller:
         # read (None: say nothing). plugin.py reads it from Orca, on Orca's main thread.
         self.step_missing: Optional[bool] = None
         self.on_change: Callable[[], None] = lambda: None
+        # The hosts OrcaSlicer lets this plugin reach, as far as it is known; None: nobody asks
+        # (the tests, without OrcaSlicer). Every request to another host is refused HERE: tried
+        # off the main thread, OrcaSlicer would refuse it and queue one more box, for every try.
+        self.allowed: Optional[set] = None
+        self._permitted = True                  # just allowed (or just started): send what waited
 
     def _changed(self) -> None:
         """Tell the tab. A tab that cannot be told never stops an export or the worker."""
@@ -110,6 +128,38 @@ class Controller:
             step()
         except Exception as e:  # noqa: BLE001 - a dead worker sends nothing until Orca restarts
             print(f"Khayt: {type(e).__name__} in the background", file=sys.stderr)
+
+    # -- may OrcaSlicer reach it? ---------------------------------------------------
+
+    def _blocked(self, p) -> bool:
+        if self.allowed is None or p is None:
+            return False
+        try:
+            return pairing.host_of(p.base) not in self.allowed
+        except ValueError:
+            return True                         # no address at all: nothing to connect to
+
+    @property
+    def blocked(self) -> bool:
+        """OrcaSlicer has not allowed the shop's address. Only a click asks again (plugin.py)."""
+        return self._blocked(self.paired)
+
+    def allow(self, base: str) -> None:
+        """The person allowed this address: what waited goes, once."""
+        if self.allowed is None or pairing.host_of(base) in self.allowed:
+            return
+        waited = self.blocked
+        self.allowed = self.allowed | {pairing.host_of(base)}
+        if waited and not self.blocked:         # the shop's own, not one about to be tried
+            self._permitted = True              # the worker sends (only it writes the outbox)
+            self._wake.set()
+            self._changed()
+
+    def refuse(self, base: str) -> None:
+        """OrcaSlicer refused this address: nothing goes there until `allow`."""
+        if self.allowed is not None and pairing.host_of(base) in self.allowed:
+            self.allowed = self.allowed - {pairing.host_of(base)}
+            self._changed()
 
     # -- is this the shop? --------------------------------------------------------
 
@@ -146,6 +196,8 @@ class Controller:
 
     def _heard(self, p, e: Exception) -> None:
         """A failure from the address of pairing `p`."""
+        if p is not None and pairing.refused(e):
+            self.refuse(p.base)
         if p is None or self.paired is not p:
             return                              # from before the address or pairing changed
         if not getattr(e, "signed", False):
@@ -165,11 +217,7 @@ class Controller:
     # -- pairing ----------------------------------------------------------------
 
     def _load_paired(self) -> Optional[pairing.Paired]:
-        try:
-            with open(os.path.join(self.root, PAIRED_FILE), encoding="utf-8") as f:
-                return pairing.Paired.from_json(json.load(f))
-        except (OSError, ValueError, KeyError):
-            return None
+        return read_paired(self.root)
 
     def _stamp(self):
         """Tells one saved pairing.json from the next (None: there is none)."""
@@ -283,7 +331,10 @@ class Controller:
         return self._shop_of(self.paired)
 
     def _shop_of(self, p):
-        """The shop at the address of pairing `p`, whatever `paired` is by now."""
+        """The shop at the address of pairing `p`, whatever `paired` is by now. Every request
+        starts here, so this is where an address OrcaSlicer has not allowed ends."""
+        if self._blocked(p):
+            raise PermissionError("OrcaSlicer has not allowed this address")
         return self.shop_factory(p.base, p)
 
     # -- the tab's language -----------------------------------------------------------
@@ -379,10 +430,18 @@ class Controller:
         if not asked:
             return []
         self._take_again()
+        if self.blocked:
+            if self.outbox.hold("permission"):
+                self._changed()
+            return []
+        if self._permitted:
+            self._permitted = False
+            self.outbox.hurry("permission")
         if self._moved:
             self._moved = False
             self.outbox.hurry("offline")
             self.outbox.hurry("stranger")       # held for the old address
+            self.outbox.hurry("permission")
         if self._recovered:
             self._recovered = False
             self.outbox.hurry("stranger")
@@ -398,11 +457,13 @@ class Controller:
         try:
             moved = self.outbox.drain(self._shop_of(asked), prove=lambda: self._prove(asked),
                                       heard=lambda e: self._heard(asked, e),
-                                      mine=lambda i: i.get("pairing") == asked.device_id)
+                                      mine=lambda i: i.get("pairing") == asked.device_id and not self._stop.is_set())
         except OSError:
             moved = []
         if self.stranger:
             self.outbox.hold("stranger")
+        elif self.blocked:
+            self.outbox.hold("permission")
         if moved:
             self._changed()
         return moved
@@ -415,6 +476,9 @@ class Controller:
         if not asked:
             return None
         if self.stranger and not now and self.clock() - self._stranger_at < STRANGER_EVERY:
+            return self.queue
+        if self.blocked:
+            self._changed()                     # the view says so
             return self.queue
         try:
             self._prove(asked)
@@ -457,7 +521,8 @@ class Controller:
                 self.problem = e.reason
         except OSError as e:
             self._heard(asked, e)
-            self.problem = "offline"
+            if not self.blocked:
+                self.problem = "offline"
         self._changed()
         return self.queue
 
@@ -465,7 +530,7 @@ class Controller:
         """Ask the Mac what became of delivered files (at most once a minute each, until settled):
         still in the inbox, taken by the shop, or gone. Only the state comes back, never a job."""
         paired = self.paired
-        if not paired or self.stranger:
+        if not paired or self.stranger or self.blocked:
             return 0
         asked = 0
         now = self.clock()
@@ -692,7 +757,7 @@ class Controller:
             "jobs": jobs, "more": q.get("more"), "machines": machines,
             "inboxWaiting": (q.get("inbox") or {}).get("waiting") if isinstance(q.get("inbox"), dict) else None,
             "sent": sent, "waiting": waiting,   # Unpair asks first while files wait
-            "problem": "stranger" if self.stranger else self.problem,
+            "problem": "permission" if self.blocked else "stranger" if self.stranger else self.problem,
             # host:port as the person typed it, to start "Change address" from.
             "address": self.paired.base.split("://", 1)[-1] if self.paired else None,
             "noStep": bool(self.paired) and self.step_missing is True,

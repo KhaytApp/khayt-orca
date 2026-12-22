@@ -192,6 +192,19 @@ def _host_port(base: str):
     return u.hostname, u.port or 80
 
 
+def host_of(base: str) -> str:
+    """The shop's host as OrcaSlicer names it in a permission (never the port or `http://`): only
+    this form matches both what `ask` had saved and what a connection is judged by."""
+    host = _host_port(base)[0]
+    return "[" + host + "]" if ":" in host else host
+
+
+def refused(e: BaseException) -> bool:
+    """OrcaSlicer itself refused a connection. (The computer's own refusal, a firewall's for
+    example, is a PermissionError too, but carries an error number.)"""
+    return isinstance(e, PermissionError) and e.errno is None
+
+
 def ask(base: str) -> None:
     """Have OrcaSlicer ask the user about this host, and connect to nothing. Call it on Orca's
     main thread before the first request: only there can Orca ask inline and remember the

@@ -926,6 +926,13 @@ class TabScript(unittest.TestCase):
             self.assertNotIn("Waiting:", row)
         self.assertEqual(ar["waits"][0], "d.gcode / بانتظار الإرسال: تعذّر التحقق من أن الرد من ورشتك")
         self.assertNotIn("متجر", js, "«متجر» is the online store in the Khayt apps; the shop is «ورشة»")
+        # OrcaSlicer's own refusal is said even while the last good queue stays on screen.
+        self.assertEqual(en["permission"], {"shown": True, "refresh": True,
+            "text": "OrcaSlicer needs your OK to reach the computer running Khayt. Click Refresh, then allow it.",
+            "rows": ["p.gcode / Waiting: OrcaSlicer needs your OK to reach Khayt"]})
+        self.assertEqual(ar["permission"]["text"],
+                         "يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.")
+        self.assertEqual(ar["permission"]["rows"], ["p.gcode / بانتظار الإرسال: يحتاج OrcaSlicer موافقتك للوصول إلى خيط"])
         self.assertEqual(en["problems"], [
             "Khayt didn't answer. Check that it is open on the shop's computer.",
             "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",

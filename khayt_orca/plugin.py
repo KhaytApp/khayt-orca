@@ -12,7 +12,7 @@ All the logic is `app.Controller`; this file only binds it to Orca.
 
 from __future__ import annotations
 
-import os
+import sys
 import threading
 
 import orca  # provided by OrcaSlicer
@@ -28,12 +28,15 @@ from .warm import warm
 warm()
 
 _controller = None
+_declared = None        # the shop's address OrcaSlicer asked about when it loaded this plugin
 
 
 def controller() -> "app.Controller":
     global _controller
     if _controller is None:
         _controller = app.Controller(storage_root(), version=VERSION)
+        # This runs, so the person said Yes to what was declared; any other address waits for a click.
+        _controller.allowed = {pairing.host_of(_declared)} if _declared else set()
         _controller.start(visible=lambda: _Tab.visible)
     return _controller
 
@@ -73,9 +76,41 @@ def _step_missing():
     return STEP not in value if isinstance(value, str) else None
 
 
+def _may_reach(c) -> None:
+    """After a click that needs the shop, on Orca's main thread: only there can Orca ask, and it
+    does so only about an address it has not allowed yet. No: the tab goes on saying why."""
+    paired = c.paired
+    if not paired:
+        return
+    try:
+        pairing.ask(paired.base)
+        c.allow(paired.base)
+    except PermissionError:
+        c.refuse(paired.base)
+    except ValueError:
+        pass                                    # no address in the saved pairing
+
+
 class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
     def get_name(self):
         return STEP
+
+    def on_load(self):
+        # Files still waiting (from before an update, say) go now, without the tab or an export.
+        try:
+            root = storage_root()
+            if app.read_paired(root) and app.files_wait(root):
+                controller()
+        except Exception as e:  # noqa: BLE001 - never a reason not to load
+            print(f"Khayt: {type(e).__name__} at load", file=sys.stderr)
+
+    def on_unload(self):
+        # Deleted, updated or switched off while OrcaSlicer runs: its thread must not go on
+        # asking beside the new version's.
+        global _controller
+        c, _controller = _controller, None
+        if c:
+            c.stop()
 
     def execute(self, ctx):
         try:
@@ -142,6 +177,7 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             _Tab.visible = False
         elif kind == "refresh":
             c.step_missing = _step_missing()
+            _may_reach(c)
             threading.Thread(target=c.refresh_now, daemon=True).start()
         elif kind == "pair":
             # Here, on Orca's main thread, Orca asks about this host once and remembers it;
@@ -149,6 +185,7 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             try:
                 base = pairing.shop_address(data.get("address"))
                 pairing.ask(base)
+                c.allow(base)
             except (OSError, ValueError) as e:
                 self.post_message({"type": "pair-failed", "reason": _why(e)})
                 return
@@ -167,12 +204,14 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
                     self.post_message({"type": "pair-failed", "reason": "bad-answer"})
             threading.Thread(target=run, daemon=True).start()
         elif kind == "again":
+            _may_reach(c)
             c.send_again(data.get("id"))
         elif kind == "move":
             # As for pairing: Orca's question about the new address belongs on this thread.
             try:
                 base = pairing.shop_address(data.get("address"))
                 pairing.ask(base)
+                c.allow(base)
             except (OSError, ValueError) as e:
                 self.post_message({"type": "move-failed", "reason": _why(e)})
                 return
@@ -193,6 +232,7 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
             # The page waits 600 ms after the last click before it says so.
             threading.Thread(target=c.ask_price, args=(data.get("qty"),), daemon=True).start()
         elif kind == "price-retry":
+            _may_reach(c)
             threading.Thread(target=c.ask_price, daemon=True).start()
         elif kind == "lang":
             # Main thread, a small file in Orca's data folder: no question, no thread.
@@ -205,9 +245,18 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
 @orca.plugin
 class KhaytPlugin(orca.base):
     def register_capabilities(self):
-        # Asked once, at load: the worker thread. Files live in Orca's own data
-        # folder (no question needed), and the shop's Mac is asked about once, by
-        # host, the first time the plugin connects to it (http.client, never urllib).
-        orca.request_permissions(threading=True)
+        # One box, at load, for what OrcaSlicer has not allowed yet: the worker thread and,
+        # already paired, the shop's host. An update makes Orca forget both, while the pairing
+        # stays (paths.py); asked here, the worker never has to try an address nobody allowed.
+        # No: Orca does not load the plugin, and asks again when it is activated again.
+        # Not paired yet: the first Pair asks. Files live in Orca's data folder, without a question.
+        global _declared
+        try:
+            paired = app.read_paired(storage_root())
+            hosts = [pairing.host_of(paired.base)] if paired else []
+        except Exception:  # noqa: BLE001 - an unreadable address is no reason not to load: the tab asks
+            hosts = []
+        _declared = paired.base if hosts else None
+        orca.request_permissions(threading=True, **({"network_http": hosts} if hosts else {}))
         orca.register_capability(_Capture)
         orca.register_capability(_Tab)
