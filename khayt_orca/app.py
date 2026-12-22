@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from typing import Callable, Optional
@@ -77,7 +78,21 @@ class Controller:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
+        self._switched_on = False               # the shop takes files again: send what waited
         self.on_change: Callable[[], None] = lambda: None
+
+    def _changed(self) -> None:
+        """Tell the tab. A tab that cannot be told never stops an export or the worker."""
+        self._safely(self.on_change)
+
+    @staticmethod
+    def _safely(step: Callable[[], object]) -> None:
+        """Run one step; whatever it raises is named in Orca's Python log (its kind only,
+        never its text) and goes no further."""
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - a dead worker sends nothing until Orca restarts
+            print(f"Khayt: {type(e).__name__} in the background", file=sys.stderr)
 
     # -- pairing ----------------------------------------------------------------
 
@@ -113,7 +128,7 @@ class Controller:
             self.queue, self.etag, self.problem = None, None, None
             self._forget_price()
         self._wake.set()
-        self.on_change()
+        self._changed()
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
         if tell_the_mac and self.paired:
@@ -126,7 +141,7 @@ class Controller:
             self._save_paired(None)
             self.queue, self.etag = None, None
             self._forget_price()
-        self.on_change()
+        self._changed()
 
     def shop(self):
         if not self.paired:
@@ -171,7 +186,7 @@ class Controller:
             self._price_seq += 1
             self._price_wanted = self._plate is not None
         self._wake.set()
-        self.on_change()
+        self._changed()
         return item
 
     def _earlier(self, item: dict) -> bool:
@@ -200,15 +215,18 @@ class Controller:
         """One round of the outbox (what the worker runs)."""
         if not self.paired:
             return []
+        if self._switched_on:
+            self._switched_on = False
+            self.outbox.hurry("connectors-off")
         held = self._hold_earlier()
         if held:
-            self.on_change()
+            self._changed()
         try:
             moved = self.outbox.drain(self.shop())
         except OSError:
             moved = []
         if moved:
-            self.on_change()
+            self._changed()
         return moved
 
     def refresh_queue(self) -> Optional[dict]:
@@ -219,6 +237,9 @@ class Controller:
             snap, etag = self.shop().queue(self.etag)
             if snap is not None:
                 self.queue, self.etag = snap, etag
+            if self.problem == "khayt-switched-off":
+                self._switched_on = True        # the worker sends (only it writes the outbox)
+                self._wake.set()
             self.queue_at = self.clock()        # a 304 is an answer too: the queue is current
             self.problem = None
         except transport.ShopError as e:
@@ -240,7 +261,7 @@ class Controller:
                 self.problem = e.reason
         except OSError:
             self.problem = "offline"
-        self.on_change()
+        self._changed()
         return self.queue
 
     def refresh_sent(self) -> int:
@@ -268,7 +289,7 @@ class Controller:
             self.outbox.mark(item["id"], macState=state, checkedAt=now)
             asked += 1
         if asked:
-            self.on_change()
+            self._changed()
         return asked
 
     # -- the shop's price for the last plate ------------------------------------------
@@ -295,19 +316,19 @@ class Controller:
                 with self._lock:
                     self.price = None
                     self._price_seq += 1
-                self.on_change()
+                self._changed()
             return self.scopes
         self._scope_fails = 0
         before = self.scopes
         self.scopes = [s for s in got if isinstance(s, str)] if isinstance(got, list) else []
         self.scopes_at = self.clock()
         if self.scopes != before and not self._exported:
-            self.on_change()                    # the "export to see its price" line comes or goes
+            self._changed()                    # the "export to see its price" line comes or goes
         if "price:read" not in self.scopes and self.price is not None:
             with self._lock:
                 self.price = None
                 self._price_seq += 1
-            self.on_change()
+            self._changed()
         elif (reask and before is not None and self.scopes != before and self._exported
               and self._plate and "price:read" in self.scopes):
             self._price_wanted = True           # the worker asks (never the caller's thread)
@@ -317,8 +338,9 @@ class Controller:
     def refresh_now(self) -> None:
         """The tab's Refresh: the queue, and what this device may see now, at once
         (not at the next minute's check)."""
-        self.refresh_queue()
-        self.refresh_scopes()
+        self._safely(self.refresh_queue)
+        self._safely(self.refresh_scopes)
+        self._changed()                         # the Refresh button comes back whatever happened
 
     def ask_price(self, qty=None) -> Optional[dict]:
         """Ask the Mac for the last plate's price (blocking: a thread or the worker).
@@ -372,7 +394,7 @@ class Controller:
             if seq != self._price_seq:
                 return                          # a newer question is out
             self.price = block
-        self.on_change()
+        self._changed()
 
     # -- the worker ---------------------------------------------------------------
 
@@ -383,18 +405,20 @@ class Controller:
 
         def run():
             last_queue = 0.0
+            self._safely(self.outbox.tidy)      # what earlier versions left behind
             while not self._stop.is_set():
                 if self._price_wanted:
-                    self.ask_price()
+                    self._safely(self.ask_price)
                 # While a price is shown, or before the first export (to say how to get one).
                 elif ((self.price is not None or (self.paired and not self._exported))
                       and self.clock() - self.scopes_at >= SCOPES_EVERY):
-                    self.refresh_scopes()
-                self.deliver()
+                    self._safely(self.refresh_scopes)
+                self._safely(self.deliver)
                 every = QUEUE_EVERY_VISIBLE if visible() else QUEUE_EVERY_HIDDEN
                 if self.clock() - last_queue >= every:
-                    self.refresh_queue()
-                    self.refresh_sent()
+                    self._safely(self.refresh_queue)
+                    self._safely(self.refresh_sent)
+                    self._safely(self.outbox.tidy)
                     last_queue = self.clock()
                 self._wake.wait(timeout=5)
                 self._wake.clear()

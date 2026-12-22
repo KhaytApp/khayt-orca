@@ -8,10 +8,14 @@ file (Orca may delete its own export). `step()` moves one item one step on:
       └── slice expired ──┘   (the Mac forgot it: announce again)
 
 The Mac answers `duplicate` when the same bytes are already in its inbox: that
-is done too. A busy Mac (503), a rate limit (429) or no network waits and tries
-again later; a refusal the plugin cannot fix (a file the Mac does not take,
+is done too. A busy Mac (any 5xx), a rate limit (429), no network or a shop that has
+switched "Accept files from slicers" off waits and tries again later; a refusal the
+plugin cannot fix (a file the Mac does not take,
 unpaired) is `failed` with the Mac's reason, for the tab to show. Nothing here
 ever asks the Mac to print.
+
+`tidy()` deletes the plugin's own copy of a file three days after Khayt confirmed it has
+it, and nothing else.
 
 File names avoid "secret", "cert" and "conf": Orca's audit hook refuses them.
 """
@@ -31,6 +35,8 @@ from .transport import ShopError
 BACKOFF = (10, 30, 60, 300, 900)
 MAX_HASH_RETRIES = 1
 GIVE_UP_AFTER = 7 * 24 * 3600
+KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
+KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
 
 
 class Outbox:
@@ -57,8 +63,10 @@ class Outbox:
             p = os.path.join(self.root, name, "item.json")
             try:
                 with open(p, encoding="utf-8") as f:
-                    out.append(json.load(f))
-            except (OSError, ValueError):
+                    item = json.load(f)
+                if item["id"] == name:          # only a folder this outbox made
+                    out.append(item)
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
         return sorted(out, key=lambda i: i["queuedAt"])
 
@@ -74,7 +82,7 @@ class Outbox:
             shutil.copyfile(file_path, copy)
             cap = capture_mod.from_file(copy, **capture_kw)
         except BaseException:
-            shutil.rmtree(self._dir(item_id), ignore_errors=True)   # no half-made item left behind
+            self.forget(item_id, name)          # no half-made item left behind
             raise
         item = {"id": item_id, "file": name, "capture": cap, "state": "new", "sliceId": None,
                 "queuedAt": self.clock(), "nextAt": 0, "tries": 0, "hashRetries": 0, "reason": None,
@@ -90,8 +98,44 @@ class Outbox:
                 self._save(item)
                 return
 
-    def forget(self, item_id: str) -> None:
-        shutil.rmtree(self._dir(item_id), ignore_errors=True)
+    def forget(self, item_id: str, file: str) -> None:
+        """Delete one item: its copy, its item.json and its folder, each by path
+        (`shutil.rmtree` opens folders by file descriptor, which Orca asks about and
+        refuses off the main thread). Anything else in the folder stays, and so does it."""
+        folder = self._dir(item_id)
+        for name in (os.path.basename(file), "item.json.tmp", "item.json"):
+            self._remove(os.path.join(folder, name))
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _remove(path: str) -> None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass                                # gone, or in use (Windows): the next tidy takes it
+
+    def tidy(self) -> None:
+        """Delete the copies this plugin made of files Khayt has confirmed it has, KEEP_COPY
+        after it did, and the oldest of those rows. A file that is waiting or was not sent
+        keeps its copy: Khayt never confirmed it."""
+        sent = [i for i in self.items() if i["state"] == "done" and i.get("doneAt")
+                and self.clock() - i["doneAt"] > KEEP_COPY]
+        for item in sent[:-KEEP_SENT]:
+            self.forget(item["id"], item["file"])
+        for item in sent[-KEEP_SENT:]:
+            path = os.path.join(self._dir(item["id"]), os.path.basename(item["file"]))
+            if os.path.exists(path):
+                self._remove(path)
+
+    def hurry(self, reason: str) -> None:
+        """What was waiting for `reason` is due now: the reason is gone."""
+        for item in self.items():
+            if item["state"] in ("new", "announced") and item["reason"] == reason:
+                item["nextAt"], item["tries"] = 0, 0
+                self._save(item)
 
     # -- delivery -------------------------------------------------------------
 
@@ -136,7 +180,7 @@ class Outbox:
                 item["state"], item["sliceId"] = "new", None     # expired on the Mac: announce again
             elif e.status == 422 and e.reason == "hash-mismatch" and item["hashRetries"] < MAX_HASH_RETRIES:
                 item["hashRetries"] += 1                           # the bytes changed in flight: once more
-            elif e.status in (429, 503, 507) or e.reason in ("unsigned-answer",):
+            elif e.status == 429 or e.status >= 500 or e.reason in ("unsigned-answer", "connectors-off"):
                 self._wait(item, e.retry_after, e.reason)
             elif e.status == 401 and e.reason in ("device-clock",):
                 self._wait(item, 5, e.reason)

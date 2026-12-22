@@ -257,6 +257,15 @@ def work():
         c.refresh_queue()
         c.refresh_sent()
         c.view()
+    # Deleting the plugin's own old copy (the worker does it) asks nothing either.
+    old = c.outbox.items()[0]
+    copy = os.path.join(c.outbox.root, old["id"], old["file"])
+    assert old["state"] == "done" and os.path.exists(copy), old
+    c.outbox.clock = lambda: old["doneAt"] + 4 * 24 * 3600
+    c.outbox.tidy()
+    assert not os.path.exists(copy)
+    c.outbox.forget(old["id"], old["file"])
+    assert not c.outbox.items()
     assert (c.view()["price"] or {}).get("state") == "on", c.view()["price"]   # the price path really ran
     # The tab's language choice (plugin.py does this on the main thread; a thread is stricter).
     for lang in ("ar", "en", "auto"):

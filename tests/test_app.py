@@ -297,6 +297,63 @@ class ControllerTests(unittest.TestCase):
         v = self.c.view()
         self.assertEqual((v["problem"], v["updatedAt"]), ("offline", kept), "the tab shows the last good time, amber")
 
+    def _exported(self):
+        path = os.path.join(self.tmp.name, "a.gcode")
+        pathlib.Path(path).write_text("G28\n", encoding="utf-8")
+        return self.c.send(path)
+
+    def test_files_held_while_switched_off_go_when_it_is_on_again(self):
+        self._exported()
+        off = ShopError(403, "connectors-off")
+        shop = FakeShop("", PAIRED)
+        shop.announce = lambda capture: (_ for _ in ()).throw(off)
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.deliver()
+        FakeShop.queue_answer = off
+        self.c.refresh_queue()
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["state"], row["reason"]), ("new", "connectors-off"))
+        self.assertEqual(self.c.deliver(), [], "waits")
+        self.c.shop_factory = FakeShop
+        FakeShop.queue_answer = ({}, None)
+        self.c.refresh_queue()
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+    def test_the_worker_outlives_any_error(self):
+        import contextlib
+        import io
+        import threading
+        sent, said = threading.Event(), io.StringIO()
+        self.c.refresh_queue = lambda: 1 / 0
+        self.c.on_change = lambda: {}["the tab is gone"]
+        deliver = self.c.deliver
+
+        def once_broken():
+            self.c.deliver = lambda: (deliver(), sent.set())
+            self.c._wake.set()
+            raise KeyError("odd answer from the shop")
+        self.c.deliver = once_broken
+        with contextlib.redirect_stderr(said):
+            self._exported()                     # nor does a tab that is gone fail the export
+            self.c.start()
+            self.assertTrue(sent.wait(10))
+            self.c.stop()
+            self.c._worker.join(10)
+        self.assertEqual(self.c.outbox.items()[0]["state"], "done")
+        self.assertIn("KeyError", said.getvalue())
+        self.assertNotIn("odd answer", said.getvalue(), "the kind only, never what it said")
+
+    def test_refresh_always_answers_the_tab(self):
+        import contextlib
+        import io
+        told = []
+        self.c.on_change = lambda: told.append(1)
+        self.c.refresh_queue = self.c.refresh_scopes = lambda: 1 / 0
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.c.refresh_now()
+        self.assertEqual(told, [1])
+
     def test_unpair_tells_the_mac_then_forgets(self):
         self.c.forget_pairing()
         self.assertEqual(FakeShop.calls, ["unpair"])
@@ -351,6 +408,9 @@ class TabScript(unittest.TestCase):
                          "x.gcode | Not sent: exported while paired with another shop. Export again to send it here.")
         self.assertEqual(got["ar"]["sent"][5],
                          "x.gcode | لم يُرسَل: صُدِّر أثناء الإقران بمتجر آخر. صدِّره مرة أخرى لإرساله إلى هنا.")
+        # Exported while "Accept files from slicers" is off: held, and the row says so.
+        self.assertEqual(got["en"]["sent"][6], "h.gcode | Waiting: Khayt is not taking files from slicers")
+        self.assertEqual(got["ar"]["sent"][6], "h.gcode | بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن")
         self.assertFalse(any("earlier-pairing" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertFalse(any("wrong-kind" in r or "weird-new-code" in r for lang in (got["en"], got["ar"]) for r in lang["sent"]))
         self.assertEqual(got["en"]["fresh"], "Sample Print Shop · updated 11:02")

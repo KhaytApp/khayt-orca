@@ -90,6 +90,7 @@ const WORDS = {
     // Keyed on the server's reason, never its English: each Khayt app names its own place for the switch.
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
+    held: 'Waiting: Khayt is not taking files from slicers',
     new: 'Waiting to send', announced: 'Sending…', done: 'In the Khayt inbox', failed: 'Not sent',
     sameAs: (f) => 'Same file as ' + f + ', already in the inbox',
     'in-inbox': 'In the Khayt inbox', 'left-inbox': 'Taken by the shop', expired: 'No longer in the inbox', gone: 'No longer in the inbox',
@@ -129,6 +130,7 @@ const WORDS = {
     pair_address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
+    held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن',
     new: 'بانتظار الإرسال', announced: 'جارٍ الإرسال…', done: 'في صندوق خيط', failed: 'لم يُرسَل',
     sameAs: (f) => 'مطابق لـ ' + ltr(f) + '، وهو في الصندوق بالفعل',
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذه المتجر', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
@@ -269,6 +271,7 @@ function draw(v) {
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
   for (const s of v.sent.slice().reverse()) {
     const said = s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
+      : s.reason === 'connectors-off' && s.state !== 'failed' && s.state !== 'done' ? W.held   // sent once the shop switches it on
       : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
     const failed = s.state === 'failed';
     const why = failed ? (W.why[s.reason] || W.why.other) : '';

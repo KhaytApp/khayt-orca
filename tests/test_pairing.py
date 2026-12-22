@@ -229,5 +229,21 @@ class PairOnLan(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "http-404")
 
 
+class Address(unittest.TestCase):
+    def test_without_a_port_it_is_khayts_own(self):
+        for typed, base in (("192.0.2.20", "http://192.0.2.20:3219"),
+                            (" 192.0.2.20:4000 ", "http://192.0.2.20:4000"),
+                            ("http://192.0.2.20/", "http://192.0.2.20:3219"),
+                            ("HTTP://shop.local:80", "http://shop.local:80"),
+                            ("[2001:db8::5]", "http://[2001:db8::5]:3219")):
+            self.assertEqual(pairing.shop_address(typed), base, typed)
+
+    def test_what_is_not_an_address_is_a_value_error(self):
+        for typed in (None, "", "http://", "https://192.0.2.20", "192.0.2.20:port", "192.0.2.20:99999",
+                      "192.0. 2.20", "ftp://192.0.2.20"):
+            with self.assertRaises(ValueError, msg=repr(typed)):
+                pairing.shop_address(typed)
+
+
 if __name__ == "__main__":
     unittest.main()

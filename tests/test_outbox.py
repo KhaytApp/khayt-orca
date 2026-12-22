@@ -114,6 +114,70 @@ class OutboxTests(unittest.TestCase):
         self.clock.t += 10
         self.assertIsNotNone(again.due())
 
+    def test_switched_off_holds_the_file_until_it_is_on_again(self):
+        self.box.add(self.export)
+        shop = FakeShop(announce=[ShopError(403, "connectors-off")] * 5 + [{"sliceId": "S" * 16}],
+                        upload=[ShopError(403, "connectors-off"), {"state": "in-inbox"}])
+        for _ in range(5):
+            self.assertEqual(self.box.step(shop)["state"], "new")
+            self.clock.t += 901
+        self.assertEqual(self.box.step(shop)["state"], "announced")
+        self.assertEqual(self.box.step(shop)["state"], "announced", "held half way too")
+        self.assertIsNone(self.box.due())
+        self.box.hurry("offline")
+        self.assertIsNone(self.box.due(), "another reason: still waiting")
+        self.box.hurry("connectors-off")
+        self.assertEqual(self.box.step(shop)["state"], "done")
+
+    def test_a_server_error_waits(self):
+        self.box.add(self.export)
+        self.box.drain(FakeShop(announce=[ShopError(500, "error")]))
+        self.assertEqual(self.box.items()[0]["state"], "new")
+
+    def _copy(self, item):
+        return os.path.join(self.box.root, item["id"], item["file"])
+
+    def test_a_copy_goes_three_days_after_khayt_has_the_file_and_never_before(self):
+        sent = self.box.add(self.export)
+        self.box.drain(FakeShop(announce=[{"sliceId": "S" * 16}], upload=[{}]))
+        refused = self.box.add(self.export)
+        self.box.drain(FakeShop(announce=[ShopError(422, "wrong-kind")]))
+        waiting = self.box.add(self.export)
+        self.clock.t += 3 * 24 * 3600
+        self.box.tidy()
+        self.assertTrue(os.path.exists(self._copy(sent)), "kept for three days")
+        self.clock.t += 60 * 24 * 3600
+        self.box.tidy()
+        self.assertFalse(os.path.exists(self._copy(sent)))
+        self.assertTrue(os.path.exists(self._copy(refused)), "Khayt never confirmed it")
+        self.assertTrue(os.path.exists(self._copy(waiting)))
+        self.assertEqual(len(self.box.items()), 3, "the rows stay")
+        self.assertTrue(os.path.exists(self.export), "the person's own file is not ours to delete")
+
+    def test_tidy_drops_the_oldest_sent_rows_and_touches_nothing_it_did_not_make(self):
+        first = self.box.add(self.export)
+        self.box.drain(FakeShop(announce=[{"state": "in-inbox"}]))
+        for _ in range(51):
+            self.clock.t += 1
+            self.box.add(self.export)
+            self.box.drain(FakeShop(announce=[{"state": "in-inbox"}]))
+        second = self.box.items()[1]
+        note = os.path.join(self.box.root, second["id"], "note.txt")
+        loose = os.path.join(self.box.root, "loose.gcode")
+        for p in (note, loose):
+            pathlib.Path(p).write_text("mine", encoding="utf-8")
+        # A folder whose item.json names another place is not one of ours.
+        odd = os.path.join(self.box.root, "odd")
+        os.makedirs(odd)
+        pathlib.Path(odd, "item.json").write_text(
+            '{"id": "..", "file": "Bracket_PLA.gcode", "state": "done", "doneAt": 1, "queuedAt": 1}', encoding="utf-8")
+        self.clock.t += 4 * 24 * 3600
+        self.box.tidy()
+        self.assertEqual(len(self.box.items()), 50)
+        self.assertFalse(os.path.exists(os.path.join(self.box.root, first["id"])))
+        for p in (note, loose, self.export, os.path.join(odd, "item.json")):
+            self.assertTrue(os.path.exists(p), p)
+
     def test_storage_names_avoid_what_orcas_audit_hook_refuses(self):
         self.box.add(self.export)
         for dirpath, dirs, files in os.walk(self.box.root):
