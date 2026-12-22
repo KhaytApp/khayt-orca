@@ -30,7 +30,7 @@ General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlice
 list has no Arabic, so the tab does not follow it.
 
 Turning **Accept files from slicers** off stops every slicer sending. Files exported meanwhile
-wait (up to a week) and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
+wait for as long as it is off and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, unpairs the
 slicer.
 
 ## What it does

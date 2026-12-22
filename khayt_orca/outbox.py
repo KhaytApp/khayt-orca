@@ -9,7 +9,8 @@ file (Orca may delete its own export). `step()` moves one item one step on:
 
 The Mac answers `duplicate` when the same bytes are already in its inbox: that
 is done too. A busy Mac (any 5xx), a rate limit (429), no network or a shop that has
-switched "Accept files from slicers" off waits and tries again later; a refusal the
+switched "Accept files from slicers" off waits and tries again later (it gives up after
+7 days, and the time the shop has it switched off does not count); a refusal the
 plugin cannot fix (a file the Mac does not take,
 unpaired) is `failed` with the Mac's reason, for the tab to show. Nothing here
 ever asks the Mac to print.
@@ -134,6 +135,7 @@ class Outbox:
         """What was waiting for `reason` is due now: the reason is gone."""
         for item in self.items():
             if item["state"] in ("new", "announced") and item["reason"] == reason:
+                self._held(item, False)
                 item["nextAt"], item["tries"] = 0, 0
                 self._save(item)
 
@@ -146,12 +148,21 @@ class Outbox:
                 return item
         return None
 
+    def _held(self, item: dict, held: bool) -> None:
+        """The shop switched "Accept files" off: its choice, so the 7 days stand still from
+        the first answer that says so until the first one that does not."""
+        if held:
+            item.setdefault("heldAt", self.clock())
+        elif "heldAt" in item:
+            item["waitsFrom"] = item.get("waitsFrom", item["queuedAt"]) + self.clock() - item.pop("heldAt")
+
     def _wait(self, item: dict, seconds: Optional[int], reason: str) -> dict:
+        self._held(item, reason == "connectors-off")
         item["tries"] += 1
         delay = seconds if seconds else BACKOFF[min(item["tries"] - 1, len(BACKOFF) - 1)]
         item["nextAt"] = self.clock() + delay
         item["reason"] = reason
-        if self.clock() - item["queuedAt"] > GIVE_UP_AFTER:
+        if "heldAt" not in item and self.clock() - item.get("waitsFrom", item["queuedAt"]) > GIVE_UP_AFTER:
             item["state"] = "failed"
             item["reason"] = "gave-up"
         return item
@@ -171,6 +182,7 @@ class Outbox:
                 else:
                     item["state"] = "announced"
                 item["reason"], item["tries"] = None, 0   # progress: the next wait starts short
+                self._held(item, False)
             else:
                 shop.upload(item["sliceId"], path, item["capture"]["file"]["sha256"])
                 item["state"] = "done"

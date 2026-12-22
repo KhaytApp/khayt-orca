@@ -129,6 +129,24 @@ class OutboxTests(unittest.TestCase):
         self.box.hurry("connectors-off")
         self.assertEqual(self.box.step(shop)["state"], "done")
 
+    def test_the_seven_days_stand_still_while_the_shop_has_it_switched_off(self):
+        day = 24 * 3600
+        self.box.add(self.export)
+        off = ShopError(403, "connectors-off")
+        self.box.step(FakeShop(announce=[OSError()]))
+        self.clock.t += 6 * day                                  # six days without an answer count
+        self.box.step(FakeShop(announce=[off]))
+        for _ in range(30):                                      # a month switched off does not
+            self.clock.t += day
+            self.assertEqual(self.box.step(FakeShop(announce=[off]))["state"], "new")
+        self.box.hurry("connectors-off")
+        self.assertEqual(self.box.step(FakeShop(announce=[OSError()]))["state"], "new")
+        self.clock.t += day - 60
+        self.assertEqual(self.box.step(FakeShop(announce=[OSError()]))["state"], "new", "not seven days yet")
+        self.clock.t += 3600
+        gone = self.box.step(FakeShop(announce=[OSError()]))
+        self.assertEqual((gone["state"], gone["reason"]), ("failed", "gave-up"))
+
     def test_a_server_error_waits(self):
         self.box.add(self.export)
         self.box.drain(FakeShop(announce=[ShopError(500, "error")]))
