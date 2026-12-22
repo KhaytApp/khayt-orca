@@ -1,10 +1,11 @@
 name: Release
 # Builds the plugin's wheel the same way twice and refuses to go on unless both
-# builds are byte-identical, then writes its manifest (sha256 + what it needs).
+# builds are byte-identical, packs it into the zip people download, and writes
+# the zip's manifest (sha256 + what it needs) and SHA256SUMS for both files.
 #
 # - On a pull request: the reproducibility check only. Nothing is published.
-# - On a tag v<version>: also a DRAFT GitHub release with the wheel and the
-#   manifest attached. A person publishes it; nothing here does. Pushing the tag
+# - On a tag v<version>: also a DRAFT GitHub release with the zip, the
+#   manifest and SHA256SUMS attached. A person publishes it; nothing here does. Pushing the tag
 #   is the decision (Turki's, through Dev Hub) and this workflow never makes one.
 on:
   pull_request:
@@ -54,27 +55,30 @@ jobs:
           sha_a=$(sha256sum "$a" | cut -d' ' -f1); sha_b=$(sha256sum "$b" | cut -d' ' -f1)
           echo "a $sha_a  b $sha_b"
           test "$sha_a" = "$sha_b" || { echo "the wheel is not reproducible"; exit 1; }
-          mkdir -p out && cp "$a" out/
-          python - "$a" "$sha_a" > out/khayt-orca.manifest.json <<'EOF'
-          import json, os, sys
-          from khayt_orca import compat
-          print(json.dumps(compat.manifest(sys.argv[2], os.path.basename(sys.argv[1]),
-                                           os.path.getsize(sys.argv[1])), indent=2))
-          EOF
-          cat out/khayt-orca.manifest.json
-      - name: The wheel holds the plugin and nothing else
+          # The zip people download, with the wheel in it as khayt_orca.whl (release/pack.py says why).
+          python release/pack.py "$a" out
+          python release/pack.py "$b" out-b
+          diff -r out out-b || { echo "the zip is not reproducible"; exit 1; }
+          cat out/khayt-orca.manifest.json out/SHA256SUMS
+      - name: The zip holds khayt_orca.whl, and that holds the plugin and nothing else
         run: |
           python - <<'EOF'
-          import zipfile, glob
-          names = zipfile.ZipFile(glob.glob("out/*.whl")[0]).namelist()
+          import io, os, tomllib, zipfile
+          v = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          assert sorted(os.listdir("out")) == ["SHA256SUMS", f"khayt-orca-{v}.zip", "khayt-orca.manifest.json"], os.listdir("out")
+          with zipfile.ZipFile(f"out/khayt-orca-{v}.zip") as z:
+              # Never rename it: presets find the Khayt step by this name.
+              assert z.namelist() == [f"khayt-orca-{v}/khayt_orca.whl"], z.namelist()
+              wheel = zipfile.ZipFile(io.BytesIO(z.read(z.namelist()[0])))
+          names = wheel.namelist()
+          assert f"\nVersion: {v}\n" in wheel.read(f"khayt_orca-{v}.dist-info/METADATA").decode().replace("\r", ""), "METADATA version"
           code = [n for n in names if not n.startswith("khayt_orca-")]
-          assert all(n.startswith("khayt_orca/") for n in code), code
-          assert not any(n.startswith(("tests/", ".venv", "scratch")) for n in names), names
+          assert code and all(n.startswith("khayt_orca/") for n in code), code
           print("\n".join(names))
           EOF
       - uses: actions/upload-artifact@v4
         with:
-          name: khayt-orca-wheel
+          name: khayt-orca-release
           path: out/
 
   draft-release:
@@ -86,7 +90,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: khayt-orca-wheel
+          name: khayt-orca-release
           path: out
       - name: A draft release, for a person to check and publish
         env:
@@ -94,4 +98,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "Khayt for OrcaSlicer $GITHUB_REF_NAME" \
-            --notes "Draft. Check the manifest's sha256 against the wheel before publishing."
+            --notes "Draft. Check the zip against SHA256SUMS and the manifest before publishing."
