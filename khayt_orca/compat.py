@@ -17,7 +17,7 @@
   does not answer the routes is told apart at run time (`app.Controller`).
 """
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 MIN_ORCA = "2.5.1"
 # The launch (Nov 30): the first releases with the routes on by default.
 MIN_KHAYT_MAC = "4.0.0-beta.44"
