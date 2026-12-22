@@ -68,6 +68,20 @@ class AfterAnUpdate(unittest.TestCase):
         got = run("unloaded")
         self.assertFalse(got["workerRuns"])
 
+    def test_switched_off_while_the_shop_answers_nothing_starts_again(self):
+        got = run("in-flight")
+        self.assertEqual(got["more"], 0, "a request after OrcaSlicer switched the plugin off")
+        self.assertEqual(got["threads"], [])
+        self.assertFalse(got["built"])
+        self.assertTrue(got["loadedAgain"] and got["builtAgain"])
+        self.assertEqual(got["sent"], ["a.gcode"], "sent once, after it was switched on again")
+        self.assertEqual(got["boxes"], ["load"])
+
+    def test_switched_off_while_pair_waits_it_stops_asking(self):
+        got = run("pairing")
+        self.assertEqual(got["more"], 0)
+        self.assertEqual(got["boxes"], ["load"])
+
 
 if __name__ == "__main__":
     unittest.main()

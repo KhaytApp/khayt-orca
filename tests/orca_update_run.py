@@ -75,6 +75,7 @@ import khayt_orca.plugin as plugin  # noqa: E402
 
 assert plugin.__file__.startswith(new), plugin.__file__
 sent, ticks = [], [0]
+asked, hold, inside = [], [None], threading.Event()  # `hold`: the queue's answer waits for this event
 
 
 class Shop:
@@ -83,6 +84,7 @@ class Shop:
         self.base = base
 
     def _ask(self):
+        asked.append(threading.current_thread().name)
         pairing.ask(self.base)
 
     def announce(self, capture):
@@ -96,6 +98,9 @@ class Shop:
 
     def queue(self, etag=None):
         self._ask()
+        if hold[0]:
+            inside.set()
+            hold[0].wait(10)
         return {"v": 1, "jobs": []}, "e"
 
     def whoami(self):
@@ -234,7 +239,50 @@ elif MODE == "unloaded":                 # switched off: its thread stops, and a
         getattr(cls(), "on_unload", lambda: None)()
     worker.join(5)
     out["workerRuns"] = worker.is_alive()
-if MODE != "unloaded":
+elif MODE == "in-flight":                # switched off while the shop is still answering
+    hold[0] = threading.Event()
+    activate()
+    deliver(tab, {"type": "ready"})
+    assert inside.wait(10)
+    worker, before = plugin.controller()._worker, len(asked)
+    export("a.gcode")
+    for cls in list(orca.registered):
+        getattr(cls(), "on_unload", lambda: None)()
+    hold[0].set()                        # the answer arrives, and is told to the tab
+    worker.join(5)
+    time.sleep(0.3)
+    out["more"] = len(asked) - before
+    out["threads"] = [t.name for t in threading.enumerate() if t.name == "khayt-outbox"]
+    deliver(tab, {"type": "ready"})      # a page that is still closing
+    out["built"] = plugin._controller is not None
+    out["loadedAgain"] = activate()      # switched on again: it works as before
+    out["builtAgain"] = plugin.controller() is not None
+    seconds(30)
+elif MODE == "pairing":                  # switched off while Pair waits for the owner
+    polls, real = [], pairing._http
+
+    def http(method, url, *a, **kw):
+        polls.append(url)
+        pairing.ask(f"http://{HOST}:3219")
+        return 200, b"{}"
+
+    def pair_on_lan(base, name, version, show, http=None, **kw):
+        while True:
+            (http or pairing._http)("GET", base + "/api/connectors/pair")
+            time.sleep(0.01)
+
+    pairing._http, pairing.pair_on_lan, pairing.reach = http, pair_on_lan, lambda base, timeout=3.0: None
+    activate()
+    deliver(tab, {"type": "pair", "address": HOST + ":3219"})
+    while len(polls) < 3:
+        time.sleep(0.01)
+    for cls in list(orca.registered):
+        getattr(cls(), "on_unload", lambda: None)()
+    time.sleep(0.1)
+    after = len(polls)
+    time.sleep(0.3)
+    out["more"] = len(polls) - after
+if MODE not in ("unloaded", "pairing"):
     out["rows"], out["paired"] = rows(), plugin.controller().view()["paired"]
 print(json.dumps({"boxes": boxes, "sent": sent, **out}))
 sys.stdout.flush()

@@ -130,7 +130,12 @@ class Paired:
 
     @staticmethod
     def from_json(d: dict) -> "Paired":
-        return Paired(base=d["base"], device_id=d["deviceId"], key=d["key"], mac_identity=d["macIdentity"])
+        """ValueError, KeyError or TypeError: damaged, so there is no pairing to use."""
+        p = Paired(base=d["base"], device_id=d["deviceId"], key=d["key"], mac_identity=d["macIdentity"])
+        if not all(isinstance(v, str) for v in (p.base, p.device_id, p.key, p.mac_identity)):
+            raise ValueError("a damaged pairing")
+        _host_port(p.base)
+        return p
 
 
 class PairingError(Exception):

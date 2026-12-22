@@ -132,12 +132,7 @@ class Controller:
     # -- may OrcaSlicer reach it? ---------------------------------------------------
 
     def _blocked(self, p) -> bool:
-        if self.allowed is None or p is None:
-            return False
-        try:
-            return pairing.host_of(p.base) not in self.allowed
-        except ValueError:
-            return True                         # no address at all: nothing to connect to
+        return self.allowed is not None and p is not None and pairing.host_of(p.base) not in self.allowed
 
     @property
     def blocked(self) -> bool:
@@ -146,20 +141,24 @@ class Controller:
 
     def allow(self, base: str) -> None:
         """The person allowed this address: what waited goes, once."""
-        if self.allowed is None or pairing.host_of(base) in self.allowed:
-            return
-        waited = self.blocked
-        self.allowed = self.allowed | {pairing.host_of(base)}
-        if waited and not self.blocked:         # the shop's own, not one about to be tried
+        with self._lock:
+            if self.allowed is None or pairing.host_of(base) in self.allowed:
+                return
+            waited = self.blocked
+            self.allowed = self.allowed | {pairing.host_of(base)}
+            if not waited or self.blocked:
+                return                          # not the shop's own, but one about to be tried
             self._permitted = True              # the worker sends (only it writes the outbox)
-            self._wake.set()
-            self._changed()
+        self._wake.set()
+        self._changed()
 
     def refuse(self, base: str) -> None:
         """OrcaSlicer refused this address: nothing goes there until `allow`."""
-        if self.allowed is not None and pairing.host_of(base) in self.allowed:
+        with self._lock:
+            if self.allowed is None or pairing.host_of(base) not in self.allowed:
+                return
             self.allowed = self.allowed - {pairing.host_of(base)}
-            self._changed()
+        self._changed()
 
     # -- is this the shop? --------------------------------------------------------
 
@@ -271,7 +270,11 @@ class Controller:
 
     def pair(self, base: str, name: str, show_check: Callable[[str], None]) -> None:
         """Runs the whole v2 pairing (blocking: call from a thread). Raises PairingError."""
-        p = pairing.pair_on_lan(base, name, self.version, show_check)
+        def http(*args, **kw):
+            if self._stop.is_set():
+                raise pairing.PairingError("switched-off")
+            return pairing._http(*args, **kw)
+        p = pairing.pair_on_lan(base, name, self.version, show_check, http=http)
         with self._lock:
             self.paired = p
             self._save_paired(p)
@@ -332,7 +335,10 @@ class Controller:
 
     def _shop_of(self, p):
         """The shop at the address of pairing `p`, whatever `paired` is by now. Every request
-        starts here, so this is where an address OrcaSlicer has not allowed ends."""
+        starts here, so this is where an address OrcaSlicer has not allowed ends, and where
+        everything ends once OrcaSlicer has switched the plugin off."""
+        if self._stop.is_set():
+            raise transport.NotPaired()
         if self._blocked(p):
             raise PermissionError("OrcaSlicer has not allowed this address")
         return self.shop_factory(p.base, p)
@@ -680,22 +686,26 @@ class Controller:
             return
         self._stop.clear()
 
+        def safely(step):
+            if not self._stop.is_set():         # switched off in the middle of a round
+                self._safely(step)
+
         def run():
             last_queue = 0.0
-            self._safely(self.outbox.tidy)      # what earlier versions left behind
+            safely(self.outbox.tidy)      # what earlier versions left behind
             while not self._stop.is_set():
                 if self._price_wanted:
-                    self._safely(self.ask_price)
+                    safely(self.ask_price)
                 # While a price is shown, or before the first export (to say how to get one).
                 elif ((self.price is not None or (self.paired and not self._exported))
                       and self.clock() - self.scopes_at >= SCOPES_EVERY):
-                    self._safely(self.refresh_scopes)
-                self._safely(self.deliver)
+                    safely(self.refresh_scopes)
+                safely(self.deliver)
                 every = QUEUE_EVERY_VISIBLE if visible() else QUEUE_EVERY_HIDDEN
                 if self.clock() - last_queue >= every:
-                    self._safely(self.refresh_queue)
-                    self._safely(self.refresh_sent)
-                    self._safely(self.outbox.tidy)
+                    safely(self.refresh_queue)
+                    safely(self.refresh_sent)
+                    safely(self.outbox.tidy)
                     last_queue = self.clock()
                 self._wake.wait(timeout=5)
                 self._wake.clear()
@@ -704,6 +714,9 @@ class Controller:
         self._worker.start()
 
     def stop(self) -> None:
+        """For good: nothing more is sent, asked or told to the tab. What is under way ends
+        with its answer."""
+        self.on_change = lambda: None
         self._stop.set()
         self._wake.set()
 

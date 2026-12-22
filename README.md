@@ -26,9 +26,15 @@ shows the wheel's SHA-256, which is the same file as on this repository's releas
    **Add plugin** and pick **Khayt: send to inbox**. Then export the G-code as usual.
 
 **Updating:** in File ▸ Plugins delete the old version, install the new file and activate it.
-You stay paired. OrcaSlicer forgets what it allowed the old version, so it asks once more, in
-one box, for threads and your shop's address: answer **Yes**. Files that waited then go by
-themselves. After a No the plugin stays off and nothing is sent until you activate it again.
+You stay paired, and your preset keeps its Khayt step. OrcaSlicer forgets what it allowed the
+old version, so it asks once more, in one question, for threads and your shop's address: answer
+**Yes**. Files that waited then go by themselves. If you answer No, OrcaSlicer turns the plugin
+off, and won't slice with a preset that has the Khayt step. Activate it again to get the
+question back.
+
+**From 0.2.3 or older**, first clear the checkbox next to the old version, quit OrcaSlicer and
+open it again; then delete it. Those versions go on working in the background until OrcaSlicer
+closes, and would bring up one question after another.
 
 The tab is in English or Arabic, following your computer's language (macOS: System Settings ▸
 General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlicer's own language

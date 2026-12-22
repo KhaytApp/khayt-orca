@@ -28,11 +28,16 @@ from .warm import warm
 warm()
 
 _controller = None
+_off = False            # OrcaSlicer has switched the plugin off: nothing starts until it loads again
 _declared = None        # the shop's address OrcaSlicer asked about when it loaded this plugin
 
 
-def controller() -> "app.Controller":
+def controller() -> "app.Controller | None":
+    """The one controller, started when first needed. None once OrcaSlicer has unloaded the
+    plugin: an answer still on its way must not start another."""
     global _controller
+    if _off:
+        return None
     if _controller is None:
         _controller = app.Controller(storage_root(), version=VERSION)
         # This runs, so the person said Yes to what was declared; any other address waits for a click.
@@ -87,8 +92,22 @@ def _may_reach(c) -> None:
         c.allow(paired.base)
     except PermissionError:
         c.refuse(paired.base)
-    except ValueError:
-        pass                                    # no address in the saved pairing
+
+
+def _loaded() -> None:
+    global _off
+    _off = False
+
+
+def _unloaded() -> None:
+    """Deleted, updated or switched off while OrcaSlicer runs: this version's thread must not go
+    on sending, or asking beside the new version's. Both capabilities call it: either may be
+    the only one enabled."""
+    global _controller, _off
+    _off = True
+    c, _controller = _controller, None
+    if c:
+        c.stop()
 
 
 class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
@@ -96,6 +115,7 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
         return STEP
 
     def on_load(self):
+        _loaded()
         # Files still waiting (from before an update, say) go now, without the tab or an export.
         try:
             root = storage_root()
@@ -105,12 +125,7 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
             print(f"Khayt: {type(e).__name__} at load", file=sys.stderr)
 
     def on_unload(self):
-        # Deleted, updated or switched off while OrcaSlicer runs: its thread must not go on
-        # asking beside the new version's.
-        global _controller
-        c, _controller = _controller, None
-        if c:
-            c.stop()
+        _unloaded()
 
     def execute(self, ctx):
         try:
@@ -118,7 +133,7 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
             if not path:
                 return orca.ExecutionResult.skipped(message="no G-code")
             c = controller()
-            if not c.paired:
+            if not c or not c.paired:
                 return orca.ExecutionResult.skipped(message="Not paired with a Khayt shop")
 
             def cfg(key):
@@ -152,8 +167,16 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         # Opens in the saved language choice (read here, without starting the worker).
         return tab.page(app.read_lang(storage_root()))
 
+    def on_load(self):
+        _loaded()
+
+    def on_unload(self):
+        _unloaded()
+
     def _push(self):
-        self.post_message({"type": "view", "view": controller().view()})
+        c = controller()
+        if c:
+            self.post_message({"type": "view", "view": c.view()})
 
     def on_message(self, data):
         # Orca passes the page's message parsed as JSON, or the raw string when it
@@ -161,6 +184,8 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         if not isinstance(data, dict) or not isinstance(data.get("type"), str):
             return
         c = controller()
+        if not c:
+            return                              # a page still closing
         c.on_change = self._push
         kind = data["type"]
         if kind == "ready":

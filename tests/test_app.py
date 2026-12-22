@@ -556,6 +556,20 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(again.paired, PAIRED)
 
 
+class DamagedPairing(unittest.TestCase):
+    def test_a_damaged_pairing_is_no_pairing_and_the_tab_can_pair_again(self):
+        good = PAIRED.to_json()
+        for bad in ({"base": 5}, {"base": None}, {"base": ""}, {"base": "https://x"}, {"base": "http://h:port"},
+                    {"key": 7}, {"deviceId": None}, []):
+            with tempfile.TemporaryDirectory() as root:
+                with open(os.path.join(root, app.PAIRED_FILE), "w", encoding="utf-8") as f:
+                    json.dump({**good, **bad} if isinstance(bad, dict) else bad, f)
+                c = app.Controller(root, shop_factory=FakeShop)
+                c.allowed = set()
+                view = c.view()
+                self.assertEqual((view["paired"], view["problem"]), (False, None), bad)
+
+
 class Stranger(unittest.TestCase):
     """The shop's address now belongs to another Khayt, which does not know this computer."""
 
@@ -931,8 +945,8 @@ class TabScript(unittest.TestCase):
             "text": "OrcaSlicer needs your OK to reach the computer running Khayt. Click Refresh, then allow it.",
             "rows": ["p.gcode / Waiting: OrcaSlicer needs your OK to reach Khayt"]})
         self.assertEqual(ar["permission"]["text"],
-                         "يحتاج OrcaSlicer موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.")
-        self.assertEqual(ar["permission"]["rows"], ["p.gcode / بانتظار الإرسال: يحتاج OrcaSlicer موافقتك للوصول إلى خيط"])
+                         "يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.")
+        self.assertEqual(ar["permission"]["rows"], ["p.gcode / بانتظار الإرسال: يحتاج OrcaSlicer إلى موافقتك للوصول إلى خيط"])
         self.assertEqual(en["problems"], [
             "Khayt didn't answer. Check that it is open on the shop's computer.",
             "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",
