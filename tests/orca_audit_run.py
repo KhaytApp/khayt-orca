@@ -48,7 +48,7 @@ with open(gcode, "w") as f:
 home = os.path.join(tmp, "home", ".khayt-orca")
 
 SERVER = r"""
-import http.server, sys
+import http.server, os, sys, threading
 class H(http.server.BaseHTTPRequestHandler):
     def _ok(self):
         n = int(self.headers.get('Content-Length') or 0)
@@ -59,9 +59,11 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
 print(s.server_address[1], flush=True)
+# The run holds the other end of stdin: however it ends, killed included, this process ends too.
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
 s.serve_forever()
 """
-server = subprocess.Popen([sys.executable, "-c", SERVER], stdout=subprocess.PIPE, text=True)
+server = subprocess.Popen([sys.executable, "-c", SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 port = int(server.stdout.readline())
 base = f"http://127.0.0.1:{port}"
 
