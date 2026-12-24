@@ -132,7 +132,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(FakeShop.calls, ["announce", "upload"])
         row = self.c.view()["sent"][0]
         self.assertEqual(row.pop("id"), self.c.outbox.items()[0]["id"])
-        self.assertEqual([row], [{"again": False, "remove": False, "sending": False, "cut": False, "maybe": False, "size": 4, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
+        self.assertEqual([row], [{"again": False, "remove": False, "sending": False, "cut": False, "maybe": False, "size": 4, "removing": False, "stuck": False, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
                                                   "shop": None}])
 
     def test_what_the_shop_did_with_a_sent_file_once_a_minute_until_settled(self):
@@ -703,6 +703,32 @@ class ControllerTests(unittest.TestCase):
         self.c.deliver()
         self.assertEqual(self.c.view()["sent"][0]["state"], "done")
 
+
+    def test_a_copy_that_cannot_be_deleted_is_said_until_it_can(self):
+        item, real = self._export(), self.c.outbox._remove
+        self.c.outbox._remove = lambda path: None   # Windows, while another program reads it
+        self.c.remove(item["id"])
+        self.assertEqual([(r["stuck"], r["remove"]) for r in self.c.view()["sent"]], [(True, True)])
+        self.c.outbox._remove = real
+        self.c.remove(item["id"])
+        self.assertEqual((self.c.view()["sent"], self.c.outbox.stuck), ([], set()))
+
+    def test_a_removal_that_waits_for_the_upload_is_said(self):
+        item, seen = self._export(), []
+
+        def cut(shop, *a, **k):
+            seen.append([r["removing"] for r in self.c.view()["sent"]])
+            self.c.remove(item["id"])
+            seen.append([r["removing"] for r in self.c.view()["sent"]])
+            raise ConnectionResetError()
+        real, FakeShop.upload = FakeShop.upload, cut
+        try:
+            self.c.deliver()
+        finally:
+            FakeShop.upload = real
+        self.assertEqual(seen, [[False], [True]])
+        self.assertEqual(self.c.view()["sent"], [])
+
     def test_a_file_khayt_has_cannot_be_removed(self):
         item = self._export("Bracket_PLA.gcode")
         self.c.deliver()
@@ -1246,7 +1272,7 @@ class TabScript(unittest.TestCase):
             "Remove test_cube.gcode?|This deletes only the copy kept here for sending (18 MB)." + only + "|Remove|Cancel",
             "Remove Bracket_PLA.gcode?|It won't be sent. This deletes only the copy kept here for sending (9 MB)." + only + "|Remove|Cancel",
             "Remove Vase_tall.gcode?|Your shop may already have this file. Check in Khayt.|"
-            "Sending stops. This deletes only the copy kept here for sending (64 MB)." + only + "|Remove|Cancel"])
+            "It won't be sent again. This deletes only the copy kept here for sending (64 MB)." + only + "|Remove|Cancel"])
         self.assertIn("already gone, so this only takes the row off the list", en["gone"])
         self.assertEqual(en["open"], [1, 1, 1], "one question at a time")
         self.assertEqual(en["focus"], ["no:r1", "no:r2", "no:r3"], "Cancel has the focus")
@@ -1257,6 +1283,13 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["yes"], [{"type": "remove", "id": "r1", "warned": False}])
         self.assertIn("|Your shop may already have this file. Check in Khayt.|", en["asksAgain"])
         self.assertEqual(en["all"], [{"type": "all", "on": True}, {"type": "all", "on": False}])
+        self.assertEqual(en["after"], [
+            "Going.gcode|Sending…|2 MB|Will be removed once sending ends, unless Khayt has it by then",
+            "Bracket_PLA.gcode|Waiting: this computer's clock and Khayt's don't match|9 MB|"
+            "Not removed: the copy kept here couldn't be deleted, so the file stays in the list. Try again in a moment|Remove"])
+        self.assertIn("سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط", ar["after"][0])
+        self.assertIn("لم يُزَل الملف: تعذّر حذف النسخة المحفوظة هنا", ar["after"][1])
+        self.assertIn("|لن يُرسَل مرة أخرى. ", ar["asks"][2])
         self.assertEqual(en["foot"], ["34 files · their copies here take 412 MB|Show fewer", "One file · its copy here takes 1 KB",
                                       "2 files · their copies here take 1.2 GB", "3 files", None])
         self.assertEqual(ar["foot"][0], "34 ملفًا · تشغل نسخها هنا \u2066412\u2069 ميغابايت|عرض أقل")

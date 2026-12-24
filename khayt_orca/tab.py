@@ -136,7 +136,9 @@ const WORDS = {
     held: 'Waiting: Khayt is not taking files from slicers', again: 'Send again',
     cutOff: 'Waiting: the upload was cut off, trying again',
     remove: 'Remove', removeTitle: (f) => 'Remove ' + f + '?', removeCut: 'Your shop may already have this file. Check in Khayt.',
-    removeWaits: "It won't be sent. ", removeStops: 'Sending stops. ',
+    removeWaits: "It won't be sent. ", removeAgain: "It won't be sent again. ",
+    removing: 'Will be removed once sending ends, unless Khayt has it by then',
+    stuck: "Not removed: the copy kept here couldn't be deleted, so the file stays in the list. Try again in a moment",
     removeWhat: (size) => 'This deletes only the copy kept here for sending (' + size + "). Files in your own folders are not touched. If you never exported it, you'd have to slice it again.",
     removeGone: "The copy kept here is already gone, so this only takes the row off the list. If you never exported it, you'd have to slice it again.",
     units: ['KB', 'MB', 'GB'], showAll: 'Show all', showFewer: 'Show fewer',
@@ -218,7 +220,9 @@ const WORDS = {
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
     cutOff: 'بانتظار الإرسال: انقطع الرفع، وستُعاد المحاولة',
     remove: 'إزالة', removeTitle: (f) => 'إزالة ' + f + '؟', removeCut: 'ربما وصل هذا الملف إلى ورشتك. تحقّق من ذلك في خيط.',
-    removeWaits: 'لن يُرسَل الملف. ', removeStops: 'سيتوقف الإرسال. ',
+    removeWaits: 'لن يُرسَل الملف. ', removeAgain: 'لن يُرسَل مرة أخرى. ',
+    removing: 'سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط',
+    stuck: 'لم يُزَل الملف: تعذّر حذف النسخة المحفوظة هنا، لذلك يبقى في القائمة. حاول مرة أخرى بعد قليل',
     removeWhat: (size) => 'يحذف هذا النسخة المحفوظة هنا للإرسال فقط (' + size + '). لا تتأثر الملفات في مجلداتك. إن لم تصدِّره من قبل، فستحتاج إلى تقطيعه من جديد.',
     removeGone: 'لم تعد النسخة المحفوظة هنا موجودة، لذلك يُزال السطر من القائمة فقط. إن لم تصدِّره من قبل، فستحتاج إلى تقطيعه من جديد.',
     units: ['كيلوبايت', 'ميغابايت', 'غيغابايت'], showAll: 'عرض الكل', showFewer: 'عرض أقل',
@@ -399,7 +403,7 @@ function drawSent(v, focus) {
       const q = document.createElement('div'); q.className = 'row ask';
       const title = document.createElement('b'); title.textContent = W.removeTitle(ltr(s.file)); q.appendChild(title);
       if (s.maybe) q.appendChild(div(W.removeCut, 'warn'));
-      const first = failed ? '' : s.maybe ? W.removeStops : W.removeWaits;
+      const first = failed ? '' : s.maybe ? W.removeAgain : W.removeWaits;
       q.appendChild(div(first + (s.size == null ? W.removeGone : W.removeWhat(bytes(s.size))), 'muted'));
       const back = () => { asking = null; drawSent(v, 'remove:' + s.id); };
       const btns = div('', 'btns');
@@ -417,6 +421,8 @@ function drawSent(v, focus) {
       for (const text of [line, bytes(s.size)]) { const t = document.createElement('span'); t.textContent = text; inner.appendChild(t); }
       fit.appendChild(inner); two.appendChild(fit);
     }
+    // What became of a "Remove": waiting for the try under way to end, or the copy could not be deleted.
+    if (s.removing || s.stuck) two.appendChild(div(s.removing ? W.removing : W.stuck, s.removing ? 'muted' : 'warn'));
     const cells = [two];
     if (s.again) { const b = button('again:' + s.id, W.again, '', () => { b.disabled = true; orca.postMessage({type: 'again', id: s.id}); }); cells.push(b); }
     // None while the file is being sent: that may end with Khayt having it.

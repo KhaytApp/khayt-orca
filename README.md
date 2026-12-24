@@ -81,7 +81,8 @@ usual, but nothing is kept to send later; the tab says which ones.
   anything is sent.
 - **Remove** on a file that is waiting or was not sent: it is not sent any more, and the plugin's
   copy goes. It asks first, and never touches a file in your own folders. The plugin never deletes
-  a file on its own that Khayt has not confirmed.
+  a file on its own that Khayt has not confirmed. With two OrcaSlicer windows open, a file the
+  other window is sending, or starts to send at that moment, can still arrive: check in Khayt.
 - The list shows the last 20 files; **Show all** shows the rest, and the last row says how much
   room their copies take.
 - **Change address** when the computer running Khayt gets a new one, without pairing again. The

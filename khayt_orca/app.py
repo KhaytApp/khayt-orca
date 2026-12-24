@@ -819,6 +819,7 @@ class Controller:
                  "remove": i["state"] != "done", "sending": i["id"] == self.outbox.sending,
                  "cut": i["state"] != "done" and ("lostAt" in i or i.get("reason") == "maybe-there"),
                  "maybe": self.outbox.may_have_arrived(i), "size": self.outbox.size(i),
+                 "removing": self.outbox.removing(i), "stuck": i["state"] != "done" and i["id"] in self.outbox.stuck,
                  "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
                 for i in items]
         for row in sent:
@@ -830,7 +831,8 @@ class Controller:
         for n in reversed(lost):                # in its place by time, among the rows of the outbox
             sent.insert(sum(i["queuedAt"] <= n["at"] for i in items),
                         {"id": "lost:" + n["file"], "file": n["file"], "state": "failed", "reason": n["why"], "again": False,
-                         "remove": True, "sending": False, "cut": False, "maybe": False, "size": None, "shop": None})
+                         "remove": True, "sending": False, "cut": False, "maybe": False, "size": None,
+                         "removing": False, "stuck": False, "shop": None})
         listed = {"files": len(sent), "bytes": sum(r["size"] or 0 for r in sent),
                   "all": self.show_all, "more": len(sent) > SHOWN}
         if not self.show_all:

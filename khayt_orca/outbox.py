@@ -74,6 +74,7 @@ class Outbox:
         self._lock = threading.RLock()
         self.sending: Optional[str] = None      # the item whose step is under way
         self._drop: set = set()                 # to be removed when that step ends, unless Khayt has it
+        self.stuck: set = set()                 # "Remove" pressed, but the copy could not be deleted: the row says so
         self._broken = {}                       # id → (times, not before): its step could not be finished
         os.makedirs(root, exist_ok=True)
 
@@ -195,6 +196,10 @@ class Outbox:
 
     # -- "Remove" ---------------------------------------------------------------
 
+    def removing(self, item: dict) -> bool:
+        """Removed by the person while it is being sent: it goes when that ends, unless Khayt has it."""
+        return item["id"] in self._drop
+
     def size(self, item: dict) -> Optional[int]:
         """The bytes this item's copy takes here, or None when it is gone."""
         try:
@@ -226,7 +231,9 @@ class Outbox:
     def _delete(self, item: dict) -> bool:
         self._remove(self._copy(item))
         if os.path.exists(self._copy(item)):
+            self.stuck.add(item["id"])
             return False                        # in use (Windows): keep the row, or nobody knows of the copy
+        self.stuck.discard(item["id"])
         self.forget(item["id"], item["file"])
         return True
 
