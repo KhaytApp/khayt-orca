@@ -244,7 +244,7 @@ class Controller:
             if p == self.paired:
                 return
             self.paired = p
-            self.queue, self.etag, self.problem = None, None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
             self._forget_price()
             self._moved = p is not None
         self._wake.set()
@@ -278,7 +278,7 @@ class Controller:
         with self._lock:
             self.paired = p
             self._save_paired(p)
-            self.queue, self.etag, self.problem = None, None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
             self._forget_price()
         self._wake.set()
         self._changed()
@@ -315,18 +315,21 @@ class Controller:
         return None
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
+        """Forget it here first, so the tab says so at once: with Khayt off, telling it can take
+        half a minute to fail."""
         self._reload()
-        if tell_the_mac and self.paired and not self.stranger:
-            try:
-                self.shop().unpair()
-            except (transport.ShopError, OSError):
-                pass  # the Mac may already have removed it; forgetting here is what matters
+        was, tell = self.paired, tell_the_mac and not self.stranger
         with self._lock:
             self.paired = None
             self._save_paired(None)
-            self.queue, self.etag = None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
             self._forget_price()
         self._changed()
+        if was and tell:
+            try:
+                self._shop_of(was).unpair()
+            except (transport.ShopError, OSError):
+                pass  # the Mac may already have removed it; forgetting here is what matters
 
     def shop(self):
         if not self.paired:
@@ -527,7 +530,7 @@ class Controller:
                 self.problem = e.reason
         except OSError as e:
             self._heard(asked, e)
-            if not self.blocked:
+            if self.paired is asked and not self.blocked:
                 self.problem = "offline"
         self._changed()
         return self.queue

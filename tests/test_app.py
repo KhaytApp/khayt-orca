@@ -1,5 +1,6 @@
 """The plugin's controller: what the tab may show, sending, and losing the pairing."""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -546,6 +547,43 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(FakeShop.calls, ["unpair"])
         self.assertIsNone(app.Controller(self.c.root, shop_factory=FakeShop).paired)
 
+    def test_unpair_is_done_here_before_khayt_is_told(self):
+        # With Khayt off, telling it can take half a minute to fail; the tab said nothing meanwhile.
+        FakeShop.queue_answer = ConnectionRefusedError()
+        self.c.refresh_queue()
+        seen = []
+        shop = FakeShop("", PAIRED)
+
+        def unpair():
+            seen.append((self.c.view()["paired"], os.path.exists(os.path.join(self.c.root, app.PAIRED_FILE))))
+            raise ConnectionRefusedError()
+        shop.unpair = unpair
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.forget_pairing()
+        self.assertEqual(seen, [(False, False)])
+        self.assertIsNone(self.c.view()["problem"], "\"Khayt didn't answer\" is not about the next shop")
+
+    def test_a_new_pairing_starts_without_the_last_shops_time(self):
+        FakeShop.queue_answer = ({"jobs": []}, "e")
+        self.c.refresh_queue()
+        self.assertIsNotNone(self.c.view()["updatedAt"])
+        self.c.forget_pairing()
+        self.c.paired = dataclasses.replace(PAIRED, device_id="dev_AnotherShop")
+        FakeShop.self_answer = ConnectionRefusedError()
+        self.c.refresh_queue()
+        v = self.c.view()
+        self.assertEqual((v["problem"], v["updatedAt"]), ("offline", None), "this shop never answered")
+
+    def test_a_late_failure_says_nothing_once_unpaired(self):
+        def gone(etag=None):
+            self.c.paired = None
+            raise ConnectionRefusedError()
+        shop = FakeShop("", PAIRED)
+        shop.queue = gone
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.refresh_queue()
+        self.assertIsNone(self.c.view()["problem"])
+
     @unittest.skipIf(sys.platform == "win32", "POSIX file modes")
     def test_the_key_file_is_the_users_alone(self):
         mode = stat.S_IMODE(os.stat(os.path.join(self.c.root, app.PAIRED_FILE)).st_mode)
@@ -954,6 +992,18 @@ class TabScript(unittest.TestCase):
             "Khayt couldn't answer just now, trying again.", "Khayt couldn't answer just now, trying again.",
             "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
             "Khayt did not answer. Check the address and that Khayt is open, then click Pair again."])
+        # Answered, but something is wrong: never "Couldn't reach Khayt", and what to do stays on screen.
+        self.assertEqual(en["offNow"], {"fresh": "Not connected to your shop · showing 11:02", "shown": True, "text":
+            "Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps."})
+        self.assertEqual(en["queueCard"], {"neverAnswered": False, "answered": True}, "no answer yet is not \"no jobs\"")
+        p = en["pairing"]
+        self.assertEqual(p["posted"], [{"type": "pair", "address": "192.0.2.20", "name": "OrcaSlicer"}], "Enter pairs, once")
+        self.assertTrue(p["oldErrorGone"])
+        self.assertEqual(p["why"], [
+            "Khayt isn't waiting for a slicer. In Connected apps click Pair a slicer, then click Pair here within two minutes.",
+            "Khayt is pairing another slicer. Try again in a minute.",
+            "The pairing was declined in Khayt. If that was a mistake, click Pair again.",
+            "Nobody approved this in Khayt in time. Click Pair a slicer there, then click Pair again."])
         self.assertEqual(ar["problems"][3], "لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.")
         u = en["unpair"]                    # asks first only while files wait (S4)
         self.assertEqual(u["words"][:2], ["One file is still waiting and won't be sent.", "2 files are still waiting and won't be sent."])

@@ -214,6 +214,7 @@ class OrcaExport(Entry):
             return go
         for ask, reach, address, reason in (
                 (None, None, "https://x", "address"), (PermissionError(), None, "192.0.2.35", "permission"),
+                (None, PermissionError(13, "Permission denied"), "192.0.2.35", "offline"),     # a firewall's, not Orca's
                 (None, PermissionError(), "192.0.2.35", "permission"),
                 (None, ConnectionRefusedError(), "192.0.2.35", "offline")):
             self.plugin.pairing.ask, self.plugin.pairing.reach = says(ask), says(reach)
