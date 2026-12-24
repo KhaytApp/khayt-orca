@@ -1229,11 +1229,14 @@ class TabScript(unittest.TestCase):
         self.assertIn("|Your shop may already have this file. Check in Khayt.|", en["asksAgain"])
         self.assertEqual(en["all"], [{"type": "all", "on": True}, {"type": "all", "on": False}])
         self.assertEqual(en["after"], [
+            "test_cube.gcode|Not sent · the shop's inbox is full|18 MB|"
+            "Not removed: the copy kept here couldn't be deleted, so the file stays in the list. Try again in a moment|Send again|Remove",
             "Going.gcode|Sending…|2 MB|Will be removed once sending ends, unless Khayt has it by then",
             "Bracket_PLA.gcode|Waiting: this computer's clock and Khayt's don't match|9 MB|"
-            "Not removed: the copy kept here couldn't be deleted, so the file stays in the list. Try again in a moment|Remove"])
-        self.assertIn("سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط", ar["after"][0])
-        self.assertIn("لم يُزَل الملف: تعذّر حذف النسخة المحفوظة هنا", ar["after"][1])
+            "Not removed: the copy kept here couldn't be deleted, so the file may still be sent. Try again in a moment|Remove"])
+        self.assertIn("سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط", ar["after"][1])
+        self.assertIn("النسخة المحفوظة هنا، لذلك قد يُرسَل. حاول", ar["after"][2])
+        self.assertIn("النسخة المحفوظة هنا، لذلك يبقى في القائمة. حاول", ar["after"][0])
         self.assertIn("|لن يُرسَل مرة أخرى. ", ar["asks"][2])
         self.assertEqual(en["foot"], ["34 files · their copies here take 412 MB|Show fewer", "One file · its copy here takes 1 KB",
                                       "2 files · their copies here take 1.2 GB", "3 files", None])

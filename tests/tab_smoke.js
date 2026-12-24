@@ -173,7 +173,8 @@ function run(lang, saved) {
     view(); find('remove:r1').onclick(); find('yes:r1').onclick(); out.yes = posted.slice(); posted.length = 0;
     first({ maybe: true }); handler({ type: 'remove-asks', id: 'r1' }); out.asksAgain = leaves(asks()[0]).join('|'); find('no:r1').onclick();
     first({ size: null }); find('remove:r1').onclick(); out.gone = leaves(asks()[0]).join('|');
-    view({ sent: [{ ...sent[3], stuck: true }, { ...sent[1], removing: true }] }); out.after = all().slice(0, 2);
+    find('no:r1').onclick();                                  // the question from the line above
+    view({ sent: [{ ...sent[3], stuck: true }, { ...sent[1], removing: true }, { ...sent[4], stuck: true }] }); out.after = all().slice(0, 3);
     view(); find('all').onclick(); view({ listed: { ...listed, all: true } }); find('all').onclick(); out.all = posted.slice();
     const last = () => all().slice(-1)[0];
     out.foot = [last(), ...[[1, 900], [2, 1.2e9], [3, 0]].map(([files, b]) => { view({ sent: [], listed: { files, bytes: b, all: false, more: false } }); return last(); })];
