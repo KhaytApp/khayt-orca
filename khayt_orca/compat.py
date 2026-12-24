@@ -48,9 +48,10 @@ def manifest(sha256: str, wheel: str, size: int) -> dict:
         "hostVersion": ">=" + MIN_ORCA,
         "package": {"name": "khayt-orca", "file": wheel, "sha256": sha256, "size": size},
         "scopes": list(SCOPES),
-        # Asked up front: the worker thread only. Its files are in Orca's own data
-        # folder (no question), and the Mac is asked about once, by host.
-        "hostPermissions": ["threading"],
+        # OrcaSlicer's own names for what it asks about: the worker thread, and the one address
+        # the person types (known only then, so no host here). Its files are in Orca's own
+        # data folder (no question).
+        "hostPermissions": ["threading", "network_http"],
         "source": "https://github.com/KhaytApp/khayt-orca",
         "licence": "MIT",
     }

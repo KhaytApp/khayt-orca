@@ -101,7 +101,11 @@ class Outbox:
         item = {"id": item_id, "file": name, "capture": cap, "state": "new", "sliceId": None,
                 "queuedAt": self.clock(), "nextAt": 0, "tries": 0, "hashRetries": 0, "reason": None,
                 "pairing": pairing}
-        self._save(item)
+        try:
+            self._save(item)
+        except BaseException:
+            self.forget(item_id, name)          # a full disk: a copy no row names would never go
+            raise
         return item
 
     def mark(self, item_id: str, **fields) -> None:

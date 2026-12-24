@@ -123,6 +123,9 @@ function run(lang, saved) {
     out.offNow = { fresh: els.fresh.textContent, shown: !els.problem.hidden, text: els.problem.textContent };
     view({ problem: 'offline', updatedAt: null }); out.queueCard = { neverAnswered: !els.queueCard.hidden };
     view({ updatedAt: Date.UTC(2026, 10, 19, 11, 2) }); out.queueCard.answered = !els.queueCard.hidden;
+    view({ sent: ['not-kept', 'disk-full'].map((reason, n) => ({ id: '', file: 'ba'[n] + '.gcode', state: 'failed', reason, shop: null, again: false })) });
+    out.notKept = rows();
+    view({ paired: false, problem: 'not-told' }); out.notTold = { shown: !els.problem.hidden, text: els.problem.textContent };
     view({ paired: false }); posted.length = 0;
     handler({ type: 'pair-failed', reason: 'offline' });
     els.addr.value = '192.0.2.20'; els.addr.onkeydown({ key: 'Enter' }); els.pairBtn.onclick();

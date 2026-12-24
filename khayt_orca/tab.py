@@ -95,7 +95,9 @@ const WORDS = {
       'hash-mismatch': 'arrived damaged', 'gave-up': "Khayt didn't answer",
       'maybe-there': 'the shop may already have had this file',
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
-      'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
+      'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired',
+      'disk-full': "this computer's disk is full. Make room, then export again", 'not-kept': "couldn't make a copy to send. Export again",
+      other: "couldn't be sent"},
     // Refused, but not provably by the shop, so the file waits: the row still says why.
     waitWhy: (r) => 'Waiting: ' + r, whyWait: {'device-clock': "this computer's clock and Khayt's don't match",
       'unsigned-answer': "couldn't check that the answer came from your shop", other: "Khayt didn't take it yet, trying again",
@@ -109,6 +111,7 @@ const WORDS = {
     problems: {offline: "Khayt didn't answer. Check that it is open on the shop's computer.",
       'unsigned-answer': "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",
       'device-clock': "This computer's clock and Khayt's don't match. Set both to the right time.",
+      'not-told': "Unpaired here, but Khayt couldn't be told. If this computer is still listed in its Connected apps, click Sign out… there.",
       unpaired: 'The shop unpaired this computer. Pair again to send files.', other: "Khayt couldn't answer just now, trying again.",
       permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Click Refresh, then allow it.'},
     pair_other: "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
@@ -168,7 +171,9 @@ const WORDS = {
       'hash-mismatch': 'وصل تالفًا', 'gave-up': 'لم يردّ خيط',
       'maybe-there': 'ربما وصل هذا الملف إلى الورشة من قبل',
       'unknown-slice': 'لم تعد الورشة تنتظر هذا الملف', 'not-awaiting-file': 'لم تعد الورشة تنتظر هذا الملف',
-      'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
+      'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز',
+      'disk-full': 'قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى', 'not-kept': 'تعذّر حفظ نسخة لإرسالها. صدِّره مرة أخرى',
+      other: 'تعذّر الإرسال'},
     waitWhy: (r) => 'بانتظار الإرسال: ' + r, whyWait: {'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة',
       permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى خيط'},
@@ -181,6 +186,7 @@ const WORDS = {
     problems: {offline: 'لم يردّ خيط. تحقّق من أنه مفتوح على حاسوب الورشة.',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك. لن يُرسَل شيء قبل التحقق من ذلك.',
       'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط. اضبط الساعتين على الوقت الصحيح.',
+      'not-told': 'أُلغي الإقران هنا، لكن تعذّر إبلاغ خيط. إن كان هذا الجهاز ما زال مدرجًا في «التطبيقات المتصلة»، فاضغط «تسجيل الخروج…» هناك.',
       unpaired: 'ألغت الورشة إقران هذا الجهاز. أقرنه مرة أخرى لإرسال الملفات.', other: 'لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.',
       permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.'},
     pair_other: 'لم يكتمل الإقران. راجع خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
@@ -393,7 +399,7 @@ function draw(v) {
     const why = failed ? (own(W.why, s.reason) ? W.why[s.reason] : W.why.other) : '';
     const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
     const cls = failed ? 'warn' : 'muted';
-    if (!s.again && !held) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
+    if (!s.again && !held && !['disk-full', 'not-kept'].includes(s.reason)) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
     // Two lines: the file over why it waits, and "Send again" where that can help.
     const two = document.createElement('div'); two.className = 'two';
     for (const [text, c] of [[s.file, 'mono'], [line, cls]]) {
