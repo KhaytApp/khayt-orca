@@ -1121,7 +1121,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual({k: en["export"][k] for k in ("hidden", "rows", "foot", "stepper", "qtyLabel")},
                          {"hidden": False, "rows": ["Export or send this plate's G-code to see its price."],
                           "foot": None, "stepper": True, "qtyLabel": True})
-        self.assertEqual(ar["export"]["rows"], ["صدّر G-code هذه اللوحة أو أرسله لترى سعرها."])
+        self.assertEqual(ar["export"]["rows"], ["صدّر G-code هذه الصينية أو أرسله لترى سعرها."])
         self.assertFalse(en["afterExport"]["stepper"], "a price brings the stepper back")
         self.assertTrue(en["unpaired"])
         self.assertEqual(en["on"]["rows"], ["Price | SAR 124.50", "3 × SAR 41.50 · rounded"])

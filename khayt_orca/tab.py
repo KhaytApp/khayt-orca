@@ -254,13 +254,13 @@ const WORDS = {
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},
     machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
-    plate: 'هذه اللوحة', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
+    plate: 'هذه الصينية', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
     money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, about: (u) => 'نحو ' + u + ' للقطعة', rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
     ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب الورشة', assumed: 'بعض المعدّلات مفترضة',
     unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
-    export: 'صدّر G-code هذه اللوحة أو أرسله لترى سعرها.',
-    unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه اللوحة' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه اللوحة',
-      'no-currency': 'حدّد عملة الورشة في خيط لتسعير هذه اللوحة', 'bad-facts': 'تعذّر تسعير هذه اللوحة'}},
+    export: 'صدّر G-code هذه الصينية أو أرسله لترى سعرها.',
+    unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه الصينية' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه الصينية',
+      'no-currency': 'حدّد عملة الورشة في خيط لتسعير هذه الصينية', 'bad-facts': 'تعذّر تسعير هذه الصينية'}},
 };
 // The tab's language: the person's choice in the header (kept by the plugin in Orca's data
 // folder), or Auto: the system's, as OrcaSlicer's own list has no Arabic (Figma page 20, L1–L3).
