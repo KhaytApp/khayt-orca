@@ -79,6 +79,12 @@ usual, but nothing is kept to send later.
 - **Send again** on a file that was not sent, where trying again can help. If Khayt may already
   have the file, the plugin asks it first; if Khayt can no longer tell, the row says so before
   anything is sent.
+- **Remove** on a file that is waiting or was not sent: it is not sent any more, and the plugin's
+  copy goes. It asks first, and never touches a file in your own folders. The plugin never deletes
+  a file on its own that Khayt has not confirmed. With two OrcaSlicer windows open, a file the
+  other window is sending, or starts to send at that moment, can still arrive: check in Khayt.
+- The list shows the last 20 files; **Show all** shows the rest, and the last row says how much
+  room their copies take.
 - **Change address** when the computer running Khayt gets a new one, without pairing again. The
   new address is kept only after Khayt there proves it holds this pairing's key. No file goes
   there before that, and the key is never sent.

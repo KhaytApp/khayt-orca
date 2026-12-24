@@ -277,6 +277,10 @@ def work():
     c.outbox.forget(old["id"], old["file"])
     assert not c.outbox.items()
     assert (c.view()["price"] or {}).get("state") == "on", c.view()["price"]   # the price path really ran
+    # "Remove" (0.2.5; plugin.py does this on the main thread).
+    waits = c.outbox.add(gcode, name="take-off.gcode")
+    c.remove(waits["id"])
+    assert not c.outbox.items() and not os.path.exists(os.path.join(c.outbox.root, waits["id"]))
     # The tab's language choice (plugin.py does this on the main thread; a thread is stricter).
     for lang in ("ar", "en", "auto"):
         assert c.set_lang(lang), lang

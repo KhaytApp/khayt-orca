@@ -356,6 +356,47 @@ class OutboxTests(unittest.TestCase):
         self.box.drain(FakeShop(announce=[{"sliceId": "S1", "state": "awaiting-file"}], upload=[{"state": "in-inbox"}]))
         self.assertEqual(self.box.items()[0]["state"], "done", "sent once there is room")
 
+    def test_removed_while_being_sent_goes_when_that_ends_unless_khayt_has_it(self):
+        for ends, left in ((ConnectionResetError(), 0), (ShopError(503, "busy"), 0), ({"state": "in-inbox"}, 1)):
+            item = self.box.add(self.export)
+            shop = FakeShop(announce=[{"sliceId": "S" * 16, "state": "awaiting-file"}])
+
+            def upload(slice_id, path, sha, ends=ends):
+                self.assertEqual(self.box.sending, item["id"])
+                self.assertFalse(self.box.remove(item["id"]))
+                self.assertTrue(os.path.exists(path), "never taken away under an upload")
+                if isinstance(ends, BaseException):
+                    raise ends
+                return ends
+            shop.upload = upload
+            self.box.drain(shop)
+            self.assertIsNone(self.box.sending)
+            self.assertEqual([i["state"] for i in self.box.items()], ["done"] * left)
+        self.assertEqual(len(os.listdir(self.box.root)), 1, "and no copies left behind")
+
+    def test_removed_in_another_window_while_this_one_sends(self):
+        first, second = self.box.add(self.export), self.box.add(self.export, name="b.gcode")
+        other = Outbox(self.box.root, clock=self.clock)
+        shop = FakeShop(announce=[{"sliceId": "S" * 16, "state": "awaiting-file"}] * 2, upload=[{"state": "in-inbox"}])
+        real, seen = shop.upload, []
+
+        def upload(slice_id, path, sha):
+            seen.append(path)
+            if len(seen) == 1:
+                gone = first if first["id"] in path else second
+                self.assertTrue(other.remove(gone["id"]))
+                raise ConnectionResetError()
+            return real(slice_id, path, sha)
+        shop.upload = upload
+        self.box.drain(shop)
+        self.assertEqual([i["state"] for i in self.box.items()], ["done"], "the other file still goes, and nothing comes back")
+
+    def test_a_copy_that_cannot_be_deleted_keeps_its_row(self):
+        item = self.box.add(self.export)
+        self.box._remove = lambda path: None        # Windows, while another program reads it
+        self.assertFalse(self.box.remove(item["id"]))
+        self.assertEqual(len(self.box.items()), 1)
+
     def test_storage_names_avoid_what_orcas_audit_hook_refuses(self):
         self.box.add(self.export)
         for dirpath, dirs, files in os.walk(self.box.root):
