@@ -47,6 +47,9 @@ MAX_HASH_RETRIES = 1
 GIVE_UP_AFTER = 7 * 24 * 3600
 KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
 KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
+# In an item's folder from before its upload until how that ended is saved: every OrcaSlicer window
+# sees it. One left behind by a crash means the same: Khayt may have the file.
+UPLOADING = "uploading"
 WAITING = ("new", "asking", "announced")
 HELD = ("connectors-off", "stranger", "permission")   # nobody here can help it: the 7 days stand still
 # Khayt remembers a file that left its inbox for a week, then forgets it.
@@ -141,7 +144,7 @@ class Outbox:
             left = [n for n in os.listdir(folder) if n.startswith("item.json.") and n.endswith(".tmp")]
         except OSError:
             left = []
-        for name in (os.path.basename(file), *left, "item.json"):
+        for name in (os.path.basename(file), *left, UPLOADING, "item.json"):
             self._remove(os.path.join(folder, name))
         try:
             os.rmdir(folder)
@@ -201,6 +204,12 @@ class Outbox:
 
     def _copy(self, item: dict) -> str:
         return os.path.join(self._dir(item["id"]), os.path.basename(item["file"]))
+
+    def may_have_arrived(self, item: dict) -> bool:
+        """Khayt may have this file, though it is not known to: an upload was cut off, or one is
+        under way, in this window or another one."""
+        return item["state"] != "done" and ("lostAt" in item or item.get("reason") == "maybe-there"
+                                            or os.path.exists(os.path.join(self._dir(item["id"]), UPLOADING)))
 
     @_locked
     def remove(self, item_id: str) -> bool:
@@ -327,6 +336,7 @@ class Outbox:
 
     def _step(self, item: dict, shop, prove, heard) -> None:
         path = os.path.join(self._dir(item["id"]), item["file"])
+        mark = None
         try:
             prove()
             if item["state"] == "new":
@@ -342,6 +352,12 @@ class Outbox:
                 self._ask(item, shop)
                 self._held(item, False)
             else:
+                mark = os.path.join(self._dir(item["id"]), UPLOADING)
+                try:
+                    with open(mark, "w", encoding="utf-8"):
+                        pass
+                except OSError:
+                    pass                        # only a warning would be missing; the upload says the rest
                 shop.upload(item["sliceId"], path, item["capture"]["file"]["sha256"])
                 item["state"] = "done"
                 item["reason"] = None
@@ -384,6 +400,8 @@ class Outbox:
         with self._lock:
             if os.path.isdir(self._dir(item["id"])):    # else removed meanwhile, in another OrcaSlicer window
                 self._save(item)
+                if mark:
+                    self._remove(mark)
 
     def drain(self, shop, limit: int = 20, **checks) -> List[dict]:
         """Steps until nothing is due (or `limit` steps): what the worker thread runs."""

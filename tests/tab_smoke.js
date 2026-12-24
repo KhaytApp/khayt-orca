@@ -153,7 +153,7 @@ function run(lang, saved) {
     const all = () => els.sent.children.map((r) => leaves(r).join('|'));
     const find = (key, at = els.sent) => at.dataset.f === key ? at : at.children.reduce((got, c) => got || find(key, c), null);
     const asks = () => els.sent.children.filter((r) => r.className === 'row ask');
-    const r = (id, file, state, reason, size, more) => ({ id, file, state, reason, size, shop: null, again: false, remove: state !== 'done', sending: false, cut: false, ...more });
+    const r = (id, file, state, reason, size, more) => ({ id, file, state, reason, size, shop: null, again: false, remove: state !== 'done', sending: false, cut: false, maybe: !!(more && more.cut), ...more });
     const sent = [r('r5', 'Clip.gcode', 'done', null, 7e6), r('r4', 'Going.gcode', 'announced', null, 2e6, { sending: true }),
       r('r3', 'Vase_tall.gcode', 'announced', 'offline', 64e6, { cut: true }), r('r2', 'Bracket_PLA.gcode', 'new', 'device-clock', 9e6),
       r('r1', 'test_cube.gcode', 'failed', 'inbox-full', 18e6, { again: true })];
@@ -171,6 +171,7 @@ function run(lang, saved) {
     find('remove:r1').onclick(); first({ sending: true }); out.whileSending = asks().length;
     first({ state: 'done', remove: false, again: false }); out.delivered = { open: asks().length, row: all()[0] };
     view(); find('remove:r1').onclick(); find('yes:r1').onclick(); out.yes = posted.slice(); posted.length = 0;
+    first({ maybe: true }); handler({ type: 'remove-asks', id: 'r1' }); out.asksAgain = leaves(asks()[0]).join('|'); find('no:r1').onclick();
     first({ size: null }); find('remove:r1').onclick(); out.gone = leaves(asks()[0]).join('|');
     view(); find('all').onclick(); view({ listed: { ...listed, all: true } }); find('all').onclick(); out.all = posted.slice();
     const last = () => all().slice(-1)[0];

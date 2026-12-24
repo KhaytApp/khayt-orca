@@ -396,12 +396,12 @@ function drawSent(v, focus) {
       there = true;
       const q = document.createElement('div'); q.className = 'row ask';
       const title = document.createElement('b'); title.textContent = W.removeTitle(ltr(s.file)); q.appendChild(title);
-      if (s.cut) q.appendChild(div(W.removeCut, 'warn'));
-      const first = failed ? '' : s.cut ? W.removeStops : W.removeWaits;
+      if (s.maybe) q.appendChild(div(W.removeCut, 'warn'));
+      const first = failed ? '' : s.maybe ? W.removeStops : W.removeWaits;
       q.appendChild(div(first + (s.size == null ? W.removeGone : W.removeWhat(bytes(s.size))), 'muted'));
       const back = () => { asking = null; drawSent(v, 'remove:' + s.id); };
       const btns = div('', 'btns');
-      btns.appendChild(button('yes:' + s.id, W.remove, 'muted', () => { asking = null; orca.postMessage({type: 'remove', id: s.id}); }));
+      btns.appendChild(button('yes:' + s.id, W.remove, 'muted', () => { asking = null; orca.postMessage({type: 'remove', id: s.id, warned: !!s.maybe}); }));
       btns.appendChild(button('no:' + s.id, W.keep, '', back));
       q.appendChild(btns); q.onkeydown = (e) => { if (e.key === 'Escape') back(); };
       $('sent').appendChild(q); continue;
@@ -480,6 +480,7 @@ orca.onMessage((m) => {
   if (m.type === 'check') { $('checkRow').hidden = false; $('check').textContent = m.check; }
   if (m.type === 'paired' || m.type === 'pair-failed') { $('checkRow').hidden = true; $('pairBtn').disabled = false; }
   if (m.type === 'moved') openMove(false);
+  if (m.type === 'remove-asks') { asking = m.id; if (lastView) drawSent(lastView, 'no:' + m.id); }   // Khayt may have it by now: said
   if (m.type === 'move-failed') { saving = false; moveWhy = m.reason; sayMove(); }
   if (m.type === 'pair-failed') { $('problem').hidden = false; $('problem').textContent = own(W, 'pair_' + m.reason) ? W['pair_' + m.reason] : W.pair_other; }
 });

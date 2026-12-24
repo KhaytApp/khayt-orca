@@ -454,15 +454,20 @@ class Controller:
             self._wake.set()
         self._changed()
 
-    def remove(self, item_id) -> None:
-        """The row's "Remove", confirmed. At once, not queued for the worker: OrcaSlicer may be
+    def remove(self, item_id, warned: bool = True) -> bool:
+        """The row's "Remove", confirmed. False, and nothing done, when Khayt may have the file by
+        now and the question did not say so (`warned`): then it asks again, with that said. At once, not queued for the worker: OrcaSlicer may be
         closed before the worker gets to it, and the file would be sent after all."""
         if isinstance(item_id, str):
+            if not warned and any(i["id"] == item_id and self.outbox.may_have_arrived(i) for i in self.outbox.items()):
+                self._changed()
+                return False
             with self._lock:
                 self._again.discard(item_id)
                 self._not_kept = [n for n in self._not_kept if "lost:" + n["file"] != item_id]
             self.outbox.remove(item_id)
         self._changed()
+        return True
 
     def _take_again(self) -> None:
         with self._lock:
@@ -802,10 +807,10 @@ class Controller:
                  for i in items]
         sent = [{"id": i["id"], "file": i["file"], "state": i["state"], "reason": i.get("reason"),
                  "again": self._can_send_again(i),
-                 # "Remove": never beside a file Khayt has. `cut`: an upload was cut off, so it may have it.
+                 # "Remove": never beside a file Khayt has. `cut`: an upload was cut off. `maybe`: Khayt may have it.
                  "remove": i["state"] != "done", "sending": i["id"] == self.outbox.sending,
                  "cut": i["state"] != "done" and ("lostAt" in i or i.get("reason") == "maybe-there"),
-                 "size": self.outbox.size(i),
+                 "maybe": self.outbox.may_have_arrived(i), "size": self.outbox.size(i),
                  "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
                 for i in items]
         for row in sent:
@@ -817,7 +822,7 @@ class Controller:
         for n in reversed(lost):                # in its place by time, among the rows of the outbox
             sent.insert(sum(i["queuedAt"] <= n["at"] for i in items),
                         {"id": "lost:" + n["file"], "file": n["file"], "state": "failed", "reason": n["why"], "again": False,
-                         "remove": True, "sending": False, "cut": False, "size": None, "shop": None})
+                         "remove": True, "sending": False, "cut": False, "maybe": False, "size": None, "shop": None})
         listed = {"files": len(sent), "bytes": sum(r["size"] or 0 for r in sent),
                   "all": self.show_all, "more": len(sent) > SHOWN}
         if not self.show_all:

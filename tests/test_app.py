@@ -132,7 +132,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(FakeShop.calls, ["announce", "upload"])
         row = self.c.view()["sent"][0]
         self.assertEqual(row.pop("id"), self.c.outbox.items()[0]["id"])
-        self.assertEqual([row], [{"again": False, "remove": False, "sending": False, "cut": False, "size": 4, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
+        self.assertEqual([row], [{"again": False, "remove": False, "sending": False, "cut": False, "maybe": False, "size": 4, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
                                                   "shop": None}])
 
     def test_what_the_shop_did_with_a_sent_file_once_a_minute_until_settled(self):
@@ -611,6 +611,43 @@ class ControllerTests(unittest.TestCase):
         self.c.remove("lost:c.stl")
         self.c.remove(item["id"])
         self.assertEqual(self.c.view()["sent"], [])
+
+    def test_a_file_another_window_is_uploading_asks_again_and_says_so(self):
+        item = self._export("Bracket_PLA.gcode")
+        other = app.Controller(self.c.root, shop_factory=FakeShop)
+        other._proved_for = PAIRED
+        shop, seen = FakeShop("", PAIRED), []
+
+        def upload(*a):
+            row = self.c.view()["sent"][0]
+            seen.append((row["maybe"], row["cut"], row["sending"]))
+            seen.append(self.c.remove(item["id"], warned=False))
+            seen.append(len(self.c.view()["sent"]))
+            seen.append(self.c.remove(item["id"], warned=True))
+            return {"state": "in-inbox"}
+        shop.upload = upload
+        other.shop_factory = lambda base, paired: shop
+        other.deliver()
+        self.assertEqual(seen, [(True, False, False), False, 1, True])
+        self.assertEqual(os.listdir(self.c.outbox.root), [], "nothing comes back, no mark is left")
+
+    def test_the_uploading_mark_goes_when_the_end_is_known_and_stays_after_a_crash(self):
+        item = self._export("Bracket_PLA.gcode")
+        folder = os.path.join(self.c.outbox.root, item["id"])
+        shop = FakeShop("", PAIRED)
+
+        def dies(*a):
+            raise KeyboardInterrupt()           # OrcaSlicer gone in the middle of it
+        shop.upload = dies
+        self.c.shop_factory = lambda base, paired: shop
+        with self.assertRaises(KeyboardInterrupt):
+            self.c.deliver()
+        again = app.Controller(self.c.root, shop_factory=FakeShop)
+        self.assertTrue(again.view()["sent"][0]["maybe"])
+        again._proved_for = PAIRED
+        again.deliver()
+        self.assertEqual(again.view()["sent"][0]["state"], "done")
+        self.assertEqual(sorted(os.listdir(folder)), ["Bracket_PLA.gcode", "item.json"])
 
     def test_a_file_khayt_has_cannot_be_removed(self):
         item = self._export("Bracket_PLA.gcode")
@@ -1163,7 +1200,8 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["escaped"], 0)
         self.assertEqual(en["whileSending"], 1, "a question on screen stays while a try is under way")
         self.assertEqual(en["delivered"], {"open": 0, "row": "test_cube.gcode|In the Khayt inbox"})
-        self.assertEqual(en["yes"], [{"type": "remove", "id": "r1"}])
+        self.assertEqual(en["yes"], [{"type": "remove", "id": "r1", "warned": False}])
+        self.assertIn("|Your shop may already have this file. Check in Khayt.|", en["asksAgain"])
         self.assertEqual(en["all"], [{"type": "all", "on": True}, {"type": "all", "on": False}])
         self.assertEqual(en["foot"], ["34 files · their copies here take 412 MB|Show fewer", "One file · its copy here takes 1 KB",
                                       "2 files · their copies here take 1.2 GB", "3 files", None])
