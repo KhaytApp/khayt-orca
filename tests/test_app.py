@@ -126,7 +126,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_send_then_deliver(self):
         p = os.path.join(self.tmp.name, "Bracket_PLA.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         self.c.send(p, intent="quote")
         self.c.deliver()
         self.assertEqual(FakeShop.calls, ["announce", "upload"])
@@ -137,7 +137,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_what_the_shop_did_with_a_sent_file_once_a_minute_until_settled(self):
         p = os.path.join(self.tmp.name, "Bracket_PLA.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         clock = [1_800_000_000.0]
         self.c.clock = lambda: clock[0]
         self.c.outbox.clock = self.c.clock
@@ -162,7 +162,7 @@ class ControllerTests(unittest.TestCase):
         self.c.outbox.clock = self.c.clock
         for name in ("Benchy_en.gcode", "Benchy_cost.gcode", "Other.gcode"):
             p = os.path.join(self.tmp.name, name)
-            pathlib.Path(p).write_text("G28\n" if name != "Other.gcode" else "G28\nG1 X1\n", encoding="utf-8")
+            pathlib.Path(p).write_text("G28\n" if name != "Other.gcode" else "G28\nG1 X1\n", encoding="utf-8", newline="\n")
             self.c.send(p)
             clock[0] += 1
         self.c.deliver()
@@ -262,7 +262,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_a_slice_the_mac_forgot_is_gone_not_an_error(self):
         p = os.path.join(self.tmp.name, "Bracket_PLA.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         self.c.send(p)
         self.c.deliver()
         FakeShop.slice_states = [ShopError(404, "unknown-slice", body={})]
@@ -321,7 +321,7 @@ class ControllerTests(unittest.TestCase):
 
     def _exported(self):
         path = os.path.join(self.tmp.name, "a.gcode")
-        pathlib.Path(path).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(path).write_text("G28\n", encoding="utf-8", newline="\n")
         return self.c.send(path)
 
     def test_files_held_while_switched_off_go_when_it_is_on_again(self):
@@ -398,7 +398,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_files_waiting_for_the_old_address_go_at_once(self):
         p = os.path.join(self.tmp.name, "a.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         item = self.c.send(p)
         self.c.outbox.mark(item["id"], reason="offline", nextAt=time.time() + 900)
         self.assertEqual(self.c.deliver(), [])
@@ -417,7 +417,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_send_again_shows_at_once_and_the_worker_sends(self):
         p = os.path.join(self.tmp.name, "a.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         item = self.c.send(p)
         self.c.outbox.mark(item["id"], state="failed", reason="inbox-full")
         row = self.c.view()["sent"][0]
@@ -447,7 +447,7 @@ class ControllerTests(unittest.TestCase):
 
     def _export(self, name="a.gcode", text="G28\n"):
         p = os.path.join(self.tmp.name, name)
-        pathlib.Path(p).write_text(text, encoding="utf-8")
+        pathlib.Path(p).write_text(text, encoding="utf-8", newline="\n")
         return self.c.send(p)
 
     def test_an_unsigned_no_such_file_does_not_settle_a_sent_one(self):
@@ -501,7 +501,7 @@ class ControllerTests(unittest.TestCase):
         self.c._save_paired(fresh)                          # window 1 paired again
         self.c.paired = fresh
         p = os.path.join(self.tmp.name, "b.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         item = other.send(p)
         self.assertEqual(item["pairing"], fresh.device_id, "exported for the pairing there is now")
         other.deliver()
@@ -697,7 +697,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_twenty_rows_or_all_of_them(self):
         f = os.path.join(self.tmp.name, "p.gcode")
-        pathlib.Path(f).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(f).write_text("G28\n", encoding="utf-8", newline="\n")
         for n in range(23):
             self.c.send(f, name=f"p{n}.gcode")
         v = self.c.view()
@@ -709,7 +709,7 @@ class ControllerTests(unittest.TestCase):
     def test_an_export_that_could_not_be_kept_is_said_in_the_tab(self):
         self.c.clock = self.c.outbox.clock
         f = os.path.join(self.tmp.name, "plate.gcode")
-        pathlib.Path(f).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(f).write_text("G28\n", encoding="utf-8", newline="\n")
         self.c.send(f, name="before.gcode")
         real = self.c.outbox._save
 
@@ -797,7 +797,7 @@ class Stranger(unittest.TestCase):
 
     def export(self):
         p = os.path.join(self.tmp.name, "a.gcode")
-        pathlib.Path(p).write_text("G28\n", encoding="utf-8")
+        pathlib.Path(p).write_text("G28\n", encoding="utf-8", newline="\n")
         return self.c.send(p)
 
     def test_nothing_but_the_empty_question_goes_there_and_nothing_is_lost(self):
