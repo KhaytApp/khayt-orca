@@ -111,6 +111,13 @@ class OrcaExport(Entry):
         self.assertEqual(r.kind, "success", r.message)
         self.assertEqual(c.outbox.items()[0]["file"], "OrcaSlicer export.gcode")
 
+    def test_an_export_while_not_paired_is_a_row_in_the_tab(self):
+        c = self.plugin.controller()
+        c.paired = None
+        r = self.plugin._Capture().execute(self._ctx(".70276.0.gcode.pp", "Benchy.gcode"))
+        self.assertEqual(r.kind, "skipped")
+        self.assertEqual([(i["file"], i["reason"]) for i in c.view()["sent"]], [("Benchy.gcode", "not-paired-then")])
+
     def test_a_refused_file_is_a_failure_with_an_orca_status_not_an_exception(self):
         import orca
         c = self._paired()

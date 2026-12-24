@@ -102,6 +102,7 @@ const WORDS = {
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
       'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired',
       'disk-full': "this computer's disk is full. Make room, then export again", 'not-kept': "couldn't make a copy to send. Export again",
+      'not-paired-then': 'exported while not paired. Pair, then export it again',
       other: "couldn't be sent"},
     // Refused, but not provably by the shop, so the file waits: the row still says why.
     waitWhy: (r) => 'Waiting: ' + r, whyWait: {'device-clock': "this computer's clock and Khayt's don't match",
@@ -131,7 +132,7 @@ const WORDS = {
     pair_expired: 'Nobody approved this in Khayt in time. Click Pair a slicer there, then click Pair again.',
     // Keyed on the server's reason, never its English: each Khayt app names its own place for the switch.
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
-    'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
+    'pair_http-404': "This address can't pair with OrcaSlicer. Check that it is the one Khayt shows. If it is, update Khayt there, then click Pair again.",
     held: 'Waiting: Khayt is not taking files from slicers', again: 'Send again',
     cutOff: 'Waiting: the upload was cut off, trying again',
     remove: 'Remove', removeTitle: (f) => 'Remove ' + f + '?', removeCut: 'Your shop may already have this file. Check in Khayt.',
@@ -185,6 +186,7 @@ const WORDS = {
       'unknown-slice': 'لم تعد الورشة تنتظر هذا الملف', 'not-awaiting-file': 'لم تعد الورشة تنتظر هذا الملف',
       'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز',
       'disk-full': 'قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى', 'not-kept': 'تعذّر حفظ نسخة لإرسالها. صدِّره مرة أخرى',
+      'not-paired-then': 'صُدِّر دون إقران. أقرن هذا الجهاز ثم صدِّره مرة أخرى',
       other: 'تعذّر الإرسال'},
     waitWhy: (r) => 'بانتظار الإرسال: ' + r, whyWait: {'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة',
@@ -212,7 +214,7 @@ const WORDS = {
     pair_denied: 'رُفض الإقران في خيط. إن كان ذلك عن طريق الخطأ، فاضغط «إقران» مرة أخرى.',
     pair_expired: 'لم يوافق أحد على الإقران في خيط في الوقت المحدد. اضغط «إقران برنامج تقطيع» هناك، ثم اضغط «إقران» مرة أخرى.',
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
-    'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
+    'pair_http-404': 'لا يمكن الإقران مع OrcaSlicer على هذا العنوان. تأكّد من أنه العنوان الذي يعرضه خيط. إن كان كذلك، فحدّث خيط هناك ثم اضغط «إقران» مرة أخرى.',
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
     cutOff: 'بانتظار الإرسال: انقطع الرفع، وستُعاد المحاولة',
     remove: 'إزالة', removeTitle: (f) => 'إزالة ' + f + '؟', removeCut: 'ربما وصل هذا الملف إلى ورشتك. تحقّق من ذلك في خيط.',

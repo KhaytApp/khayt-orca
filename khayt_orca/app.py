@@ -63,6 +63,7 @@ def files_wait(root: str) -> bool:
     return any(i["state"] in WAITING for i in Outbox(os.path.join(root, "outbox")).items())
 
 
+PROOF_LASTS = 60        # seconds: an address can change hands between two requests
 SHOWN = 20              # rows in the tab before "Show all"
 
 
@@ -77,8 +78,10 @@ class Controller:
         self.clock = clock
         os.makedirs(root, exist_ok=True)
         self.outbox = Outbox(os.path.join(root, "outbox"), clock=clock)
-        self._paired_stamp = self._stamp()      # which pairing.json `paired` was read from
         self.paired: Optional[pairing.Paired] = self._load_paired()
+        # Which pairing.json `paired` was read from. None when nothing was read: a file that is
+        # there but could not be read just now (or is being written) is looked at again.
+        self._paired_stamp = self._stamp() if self.paired else None
         self.lang = read_lang(root)
         self.queue: Optional[dict] = None
         self.etag: Optional[str] = None
@@ -100,16 +103,18 @@ class Controller:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
-        self._switched_on = False               # the shop takes files again: send what waited
+        # Both also at the start: a file held for either before the last quit is tried at once.
+        self._switched_on = True                # the shop takes files again: send what waited
         self._moved = False                     # Khayt answered at a new address: likewise
         # Whether whoever is at the shop's address proved it is the shop (a signed answer), or
         # said it does not know this computer. Each holds the pairing it was said about, so a
         # new address or a new pairing starts with neither. Nothing about a file, a plate or
         # the queue is sent before the proof; an unreachable or unsigned answer ends it.
         self._proved_for: Optional[pairing.Paired] = None
+        self._proved_at = float("inf")          # when (epoch s): good for PROOF_LASTS
         self._stranger_for: Optional[pairing.Paired] = None
         self._stranger_at = 0.0
-        self._recovered = False                 # the shop is back at its address: send what waited
+        self._recovered = True                  # the shop is back at its address: send what waited
         self.show_all = False                   # the tab's list: every file, or the last SHOWN
         self._again: set = set()                # "Send again" pressed; the worker does it
         # The process preset in use has no Khayt step (True), has it (False), or could not be
@@ -180,7 +185,7 @@ class Controller:
         longer this computer's pairing or address: what was meant for it goes nowhere."""
         if p is None or self.paired is not p:
             raise transport.NotPaired()
-        if self._proved_for is p:
+        if self._proved_for is p and self.clock() - self._proved_at < PROOF_LASTS:
             return
         try:
             self._shop_of(p).whoami()
@@ -192,7 +197,7 @@ class Controller:
         self._proved(p)
 
     def _proved(self, p) -> None:
-        self._proved_for = p
+        self._proved_for, self._proved_at = p, self.clock()
         if self._stranger_for is p:
             self._stranger_for = None
             self._recovered = True              # the worker sends (only it writes the outbox)
@@ -315,6 +320,7 @@ class Controller:
             except OSError:
                 return "unsure"
             self.paired = self._proved_for = new
+            self._proved_at = self.clock()
             self.problem = None
         self._moved = True
         self._wake.set()
@@ -414,6 +420,11 @@ class Controller:
         self._changed()
         return item
 
+    def not_paired(self, file: str) -> None:
+        """An export while no shop is paired: nothing is kept, and OrcaSlicer only logs that."""
+        self._note_not_kept(file, "not-paired-then")
+        self._changed()
+
     def _note_not_kept(self, file: str, why: Optional[str]) -> None:
         """One row for each file name, until the same name is exported and kept."""
         with self._lock:
@@ -490,20 +501,17 @@ class Controller:
             if self.outbox.hold("permission"):
                 self._changed()
             return []
-        if self._permitted:
-            self._permitted = False
-            self.outbox.hurry("permission")
-        if self._moved:
-            self._moved = False
-            self.outbox.hurry("offline")
-            self.outbox.hurry("stranger")       # held for the old address
-            self.outbox.hurry("permission")
-        if self._recovered:
-            self._recovered = False
-            self.outbox.hurry("stranger")
-        if self._switched_on:
-            self._switched_on = False
-            self.outbox.hurry("connectors-off")
+        # What ended, and which files it kept waiting. A new address ends all of them.
+        for flag, reasons in (("_permitted", ("permission",)), ("_moved", ("offline", "stranger", "permission")),
+                              ("_recovered", ("stranger",)), ("_switched_on", ("connectors-off",))):
+            if getattr(self, flag):
+                setattr(self, flag, False)
+                try:
+                    for reason in reasons:
+                        self.outbox.hurry(reason)
+                except OSError:
+                    setattr(self, flag, True)   # not all saved (a full disk): the next round does it
+                    raise
         if self.stranger:
             if self.outbox.hold("stranger"):
                 self._changed()

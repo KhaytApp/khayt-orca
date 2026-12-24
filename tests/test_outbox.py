@@ -391,6 +391,20 @@ class OutboxTests(unittest.TestCase):
         self.box.drain(shop)
         self.assertEqual([i["state"] for i in self.box.items()], ["done"], "the other file still goes, and nothing comes back")
 
+    def test_a_slow_window_never_takes_back_done(self):
+        item = self.box.add(self.export)
+        other = Outbox(self.box.root, clock=self.clock)
+        shop = FakeShop()
+
+        def announce(capture):
+            other.drain(FakeShop(announce=[{"sliceId": "S" * 16, "state": "awaiting-file"}], upload=[{"state": "in-inbox"}]))
+            raise ConnectionResetError()
+        shop.announce = announce
+        self.box.drain(shop)
+        self.assertEqual([(i["state"], i["sliceId"]) for i in self.box.items()], [("done", "S" * 16)])
+        self.assertIsNone(self.box.due())
+        self.assertEqual(item["id"], self.box.items()[0]["id"])
+
     def test_a_copy_that_cannot_be_deleted_keeps_its_row(self):
         item = self.box.add(self.export)
         self.box._remove = lambda path: None        # Windows, while another program reads it
