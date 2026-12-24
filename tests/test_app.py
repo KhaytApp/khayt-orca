@@ -649,6 +649,61 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(again.view()["sent"][0]["state"], "done")
         self.assertEqual(sorted(os.listdir(folder)), ["Bracket_PLA.gcode", "item.json"])
 
+    def test_an_export_while_not_paired_is_said(self):
+        self.c.paired = None
+        self.c.not_paired("a.gcode")
+        row = self.c.view()["sent"][0]
+        self.assertEqual((row["file"], row["state"], row["reason"], row["remove"]), ("a.gcode", "failed", "not-paired-then", True))
+        self.c.remove(row["id"])
+        self.assertEqual(self.c.view()["sent"], [])
+
+    def test_a_pairing_that_cannot_be_read_at_the_start_is_read_later(self):
+        real = app.read_paired
+        app.read_paired = lambda root: None     # in use by another program, just now
+        try:
+            c = app.Controller(self.c.root, shop_factory=FakeShop)
+        finally:
+            app.read_paired = real
+        self.assertFalse(c.view()["paired"])
+        c.deliver()                             # the worker's next round
+        self.assertEqual(c.paired, PAIRED)
+
+    def test_the_proof_lasts_a_minute(self):
+        now = [1000.0]
+        self.c.clock = lambda: now[0]
+        self.c._proved_for = None
+        self._export()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["self", "announce", "upload"])
+        now[0] += app.PROOF_LASTS + 1
+        self._export("b.gcode", "G29\n")
+        FakeShop.calls.clear()
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, ["self", "announce", "upload"], "asked again before anything about the file")
+
+    def test_what_was_held_goes_soon_after_a_restart(self):
+        for reason in ("connectors-off", "stranger"):
+            item = self._export(reason + ".gcode", reason)
+            self.c.outbox.mark(item["id"], reason=reason, nextAt=time.time() + 900, heldAt=time.time())
+        again = app.Controller(self.c.root, shop_factory=FakeShop)
+        again.deliver()
+        self.assertEqual([r["state"] for r in again.view()["sent"]], ["done", "done"])
+
+    def test_a_full_disk_does_not_lose_that_the_reason_ended(self):
+        self._export()
+        self.c.outbox.hold("stranger")
+        real, self.c._recovered = self.c.outbox._save, True
+
+        def full(item):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        self.c.outbox._save = full
+        with self.assertRaises(OSError):
+            self.c.deliver()
+        self.c.outbox._save = real
+        self.c.deliver()
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+
     def test_a_copy_that_cannot_be_deleted_is_said_until_it_can(self):
         item, real = self._export(), self.c.outbox._remove
         self.c.outbox._remove = lambda path: None   # Windows, while another program reads it
@@ -1066,7 +1121,7 @@ class TabScript(unittest.TestCase):
         self.assertEqual({k: en["export"][k] for k in ("hidden", "rows", "foot", "stepper", "qtyLabel")},
                          {"hidden": False, "rows": ["Export or send this plate's G-code to see its price."],
                           "foot": None, "stepper": True, "qtyLabel": True})
-        self.assertEqual(ar["export"]["rows"], ["صدّر G-code هذه اللوحة أو أرسله لترى سعرها."])
+        self.assertEqual(ar["export"]["rows"], ["صدّر G-code هذه الصينية أو أرسله لترى سعرها."])
         self.assertFalse(en["afterExport"]["stepper"], "a price brings the stepper back")
         self.assertTrue(en["unpaired"])
         self.assertEqual(en["on"]["rows"], ["Price | SAR 124.50", "3 × SAR 41.50 · rounded"])
@@ -1134,6 +1189,10 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["pressed"], [{"type": "again", "id": "i1"}])
         self.assertEqual((en["version"], ar["version"]), ("Version 0.2.4", "الإصدار \u20660.2.4\u2069"))
         self.assertEqual(en["polled"], [{"type": "step"}], "looks at the preset only while paired and in view")
+        for words, w, busy in ((en, "Refresh", "Refreshing…"), (ar, "تحديث", "جارٍ التحديث…")):
+            back = {"text": w, "off": False}
+            self.assertEqual(words["refresh"], {"posted": [{"type": "refresh"}], "pressed": {"text": busy, "off": True},
+                                                "answered": back, "offline": back})
         s = en["stranger"]
         self.assertEqual((s["card"], s["below"], s["problem"]), (True, False, False), "said once, buttons once")
         self.assertEqual(s["rows"], ["c.gcode / Waiting: this Khayt doesn't know this computer"])

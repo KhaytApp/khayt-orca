@@ -117,6 +117,13 @@ function run(lang, saved) {
     // Never a code, nor anyone else's words (a reason may name anything, a key of ours too).
     view({ problem: 'permission', updatedAt: Date.UTC(2026, 10, 19, 11, 2), sent: [{ id: 'p', file: 'p.gcode', state: 'new', reason: 'permission', shop: null, again: false }] });
     out.permission = { shown: !els.problem.hidden, text: els.problem.textContent, refresh: !els.actions.hidden, rows: rows() };
+    // Refresh: asks once, says so, and comes back with the next view, whatever that one says.
+    const again = () => ({ text: els.refresh.textContent, off: els.refresh.disabled });
+    view(); posted.length = 0; els.refresh.onclick();
+    out.refresh = { posted: posted.slice(), pressed: again() }; posted.length = 0;
+    view({ updatedAt: Date.UTC(2026, 10, 19, 11, 2) }); out.refresh.answered = again();
+    els.refresh.onclick(); view({ problem: 'offline', updatedAt: Date.UTC(2026, 10, 19, 11, 2) }); out.refresh.offline = again();
+    posted.length = 0;
     out.problems = ['offline', 'unsigned-answer', 'khayt-too-old', 'call 555', 'constructor'].map((problem) => { view({ problem, updatedAt: null }); return els.problem.textContent; })
       .concat(['call 555', 'offline'].map((reason) => { handler({ type: 'pair-failed', reason }); return els.problem.textContent; }));
     view({ problem: 'khayt-switched-off', updatedAt: Date.UTC(2026, 10, 19, 11, 2) });

@@ -406,7 +406,11 @@ class Outbox:
             item["doneAt"] = self.clock()
         with self._lock:
             if os.path.isdir(self._dir(item["id"])):    # else removed meanwhile, in another OrcaSlicer window
-                self._save(item)
+                # Or that window sent it while this one's step was slow: `done` is never taken back.
+                if item["state"] != "done" and any(i["id"] == item["id"] and i["state"] == "done" for i in self.items()):
+                    item["state"], item["reason"] = "done", None
+                else:
+                    self._save(item)
                 if mark:
                     self._remove(mark)
 

@@ -235,12 +235,15 @@ class Address(unittest.TestCase):
                             (" 192.0.2.20:4000 ", "http://192.0.2.20:4000"),
                             ("http://192.0.2.20/", "http://192.0.2.20:3219"),
                             ("HTTP://shop.local:80", "http://shop.local:80"),
+                            ("localhost:4000", "http://localhost:4000"), ("Shop-Mac.local.", "http://shop-mac.local.:3219"),
                             ("[2001:db8::5]", "http://[2001:db8::5]:3219")):
             self.assertEqual(pairing.shop_address(typed), base, typed)
 
     def test_what_is_not_an_address_is_a_value_error(self):
         for typed in (None, "", "http://", "https://192.0.2.20", "192.0.2.20:port", "192.0.2.20:99999",
-                      "192.0. 2.20", "ftp://192.0.2.20"):
+                      "192.0. 2.20", "ftp://192.0.2.20",
+                      # Khayt refuses every name but these two kinds (its lib/lan-auth.js hostIsLocal).
+                      "shop.example.com", "macbook", "192.0.2.300", "notlocal"):
             with self.assertRaises(ValueError, msg=repr(typed)):
                 pairing.shop_address(typed)
 

@@ -60,7 +60,7 @@ wait for as long as it is off and are sent when it is on again, with no new pair
 **Sign out…** in Connected apps removes the slicer from the shop: the tab then says Khayt
 doesn't know this computer. Click **Unpair**, then pair again. (In early Khayt versions a new
 LAN PIN did the same; now it keeps slicers paired.) While no shop is paired, exports work as
-usual, but nothing is kept to send later.
+usual, but nothing is kept to send later; the tab says which ones.
 
 ## What it does
 

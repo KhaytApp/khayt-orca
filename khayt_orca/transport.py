@@ -214,7 +214,7 @@ class Shop:
         try:
             conn.request(method, path, body=body or None, headers=headers)
             r = conn.getresponse()
-            answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+            answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, pairing.read_reply(r))
         except http.client.HTTPException as e:
             raise pairing.garbled(e)
         finally:
@@ -292,7 +292,7 @@ class Shop:
                     for chunk in iter(lambda: f.read(CHUNK), b""):
                         conn.sock.sendall(chunk)
             r = conn.getresponse()
-            answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+            answer = Answer(r.status, {k.lower(): v for k, v in r.getheaders()}, pairing.read_reply(r))
         except http.client.HTTPException as e:
             raise pairing.garbled(e)
         finally:
