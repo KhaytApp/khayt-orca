@@ -5,7 +5,7 @@ const src = fs.readFileSync(0, 'utf8');
 function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
-    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() {}, onclick: null });
+    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() { ctx.document.activeElement = this; }, onclick: null });
   const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version','strangerCard','strangerMove','strangerUnpair','unpairCard','unpairWhat','unpairYes','unpairNo'];
   for (const id of ids) els[id] = mk(id);
   const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
@@ -123,7 +123,7 @@ function run(lang, saved) {
     out.offNow = { fresh: els.fresh.textContent, shown: !els.problem.hidden, text: els.problem.textContent };
     view({ problem: 'offline', updatedAt: null }); out.queueCard = { neverAnswered: !els.queueCard.hidden };
     view({ updatedAt: Date.UTC(2026, 10, 19, 11, 2) }); out.queueCard.answered = !els.queueCard.hidden;
-    view({ sent: ['not-kept', 'disk-full'].map((reason, n) => ({ id: '', file: 'ba'[n] + '.gcode', state: 'failed', reason, shop: null, again: false })) });
+    view({ sent: ['not-kept', 'disk-full'].map((reason, n) => ({ id: '', file: 'ba'[n] + '.gcode', state: 'failed', reason, shop: null, again: false, remove: true, size: null })) });
     out.notKept = rows();
     view({ paired: false, problem: 'not-told' }); out.notTold = { shown: !els.problem.hidden, text: els.problem.textContent };
     view({ paired: false }); posted.length = 0;
@@ -147,7 +147,38 @@ function run(lang, saved) {
     els.moveSave.onclick(); handler({ type: 'moved' }); m.moved = now();
     return out;
   })();
-  return { fresh, stale, chipClass: chip0, dir: ctx.document.documentElement.dir || 'ltr', first: firstPosted, tagline: wEls[0].textContent,
+  // 0.2.5: "Remove" and "Show all" (R1–R3).
+  const remove025 = (() => {
+    const leaves = (e) => e.children.length ? e.children.flatMap(leaves) : e.textContent ? [e.textContent.replace(/\u00a0/g, ' ')] : [];
+    const all = () => els.sent.children.map((r) => leaves(r).join('|'));
+    const find = (key, at = els.sent) => at.dataset.f === key ? at : at.children.reduce((got, c) => got || find(key, c), null);
+    const asks = () => els.sent.children.filter((r) => r.className === 'row ask');
+    const r = (id, file, state, reason, size, more) => ({ id, file, state, reason, size, shop: null, again: false, remove: state !== 'done', sending: false, cut: false, ...more });
+    const sent = [r('r5', 'Clip.gcode', 'done', null, 7e6), r('r4', 'Going.gcode', 'announced', null, 2e6, { sending: true }),
+      r('r3', 'Vase_tall.gcode', 'announced', 'offline', 64e6, { cut: true }), r('r2', 'Bracket_PLA.gcode', 'new', 'device-clock', 9e6),
+      r('r1', 'test_cube.gcode', 'failed', 'inbox-full', 18e6, { again: true })];
+    const listed = { files: 34, bytes: 412e6, all: false, more: true };
+    const view = (more) => handler({ type: 'view', view: { ...base, sent, listed, ...more } });
+    const first = (more) => view({ sent: [...sent.slice(0, 4), { ...sent[4], ...more }] });
+    posted.length = 0; view();
+    const out = { rows: all(), asks: [], open: [], focus: [] };
+    for (const id of ['r1', 'r2', 'r3']) {
+      find('remove:' + id).onclick(); view();                 // drawn again meanwhile: still open
+      out.asks.push(leaves(asks()[0]).join('|')); out.open.push(asks().length); out.focus.push(ctx.document.activeElement.dataset.f);
+    }
+    find('no:r3').onclick(); out.cancelled = { open: asks().length, focus: ctx.document.activeElement.dataset.f, posted: posted.slice() };
+    find('remove:r1').onclick(); asks()[0].onkeydown({ key: 'Escape' }); out.escaped = asks().length;
+    find('remove:r1').onclick(); first({ sending: true }); out.whileSending = asks().length;
+    first({ state: 'done', remove: false, again: false }); out.delivered = { open: asks().length, row: all()[0] };
+    view(); find('remove:r1').onclick(); find('yes:r1').onclick(); out.yes = posted.slice(); posted.length = 0;
+    first({ size: null }); find('remove:r1').onclick(); out.gone = leaves(asks()[0]).join('|');
+    view(); find('all').onclick(); view({ listed: { ...listed, all: true } }); find('all').onclick(); out.all = posted.slice();
+    const last = () => all().slice(-1)[0];
+    out.foot = [last(), ...[[1, 900], [2, 1.2e9], [3, 0]].map(([files, b]) => { view({ sent: [], listed: { files, bytes: b, all: false, more: false } }); return last(); })];
+    view({ sent: [], listed: { files: 0, bytes: 0, all: false, more: false } }); out.foot.push(all()[0] || null);
+    return out;
+  })();
+  return { fresh, stale, remove025, chipClass: chip0, dir: ctx.document.documentElement.dir || 'ltr', first: firstPosted, tagline: wEls[0].textContent,
     sent: sentBefore, new024,
     price, emptyQueue, jobs: inbox0, check: els.check.textContent };
 }

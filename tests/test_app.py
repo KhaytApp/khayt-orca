@@ -132,7 +132,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(FakeShop.calls, ["announce", "upload"])
         row = self.c.view()["sent"][0]
         self.assertEqual(row.pop("id"), self.c.outbox.items()[0]["id"])
-        self.assertEqual([row], [{"again": False, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
+        self.assertEqual([row], [{"again": False, "remove": False, "sending": False, "cut": False, "size": 4, "file": "Bracket_PLA.gcode", "state": "done", "reason": None,
                                                   "shop": None}])
 
     def test_what_the_shop_did_with_a_sent_file_once_a_minute_until_settled(self):
@@ -590,6 +590,59 @@ class ControllerTests(unittest.TestCase):
         self.c._save_paired(PAIRED)
         self.c.forget_pairing(tell_the_mac=False)
         self.assertIsNone(self.c.view()["problem"], "the shop removed it itself")
+
+    def test_remove_takes_a_file_off_at_once_and_it_is_never_sent(self):
+        item = self._export("Bracket_PLA.gcode")
+        self.assertTrue(self.c.view()["sent"][0]["remove"])
+        self.c.remove(item["id"])
+        self.assertEqual(os.listdir(self.c.outbox.root), [], "the copy and the row")
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "Bracket_PLA.gcode")), "never the person's own file")
+        self.c.deliver()
+        self.assertEqual(FakeShop.calls, [])
+        for junk in (None, 5, {}, "../..", "nobody"):
+            self.c.remove(junk)
+
+    def test_remove_works_while_unpaired_and_for_an_export_that_was_not_kept(self):
+        item = self._export("Bracket_PLA.gcode")
+        self.c.forget_pairing()
+        with self.assertRaises(ValueError):
+            self.c.send(os.path.join(self.tmp.name, "Bracket_PLA.gcode"), name="c.stl")
+        self.assertEqual([(r["file"], r["remove"]) for r in self.c.view()["sent"]], [("Bracket_PLA.gcode", True), ("c.stl", True)])
+        self.c.remove("lost:c.stl")
+        self.c.remove(item["id"])
+        self.assertEqual(self.c.view()["sent"], [])
+
+    def test_a_file_khayt_has_cannot_be_removed(self):
+        item = self._export("Bracket_PLA.gcode")
+        self.c.deliver()
+        self.assertFalse(self.c.view()["sent"][0]["remove"])
+        self.c.remove(item["id"])
+        self.assertEqual(self.c.view()["sent"][0]["state"], "done")
+
+    def test_the_row_being_sent_says_so_and_a_cut_off_upload_is_known(self):
+        self._export("Bracket_PLA.gcode")
+        seen = []
+        shop = FakeShop("", PAIRED)
+
+        def upload(*a):
+            seen.append([(r["sending"], r["cut"]) for r in self.c.view()["sent"]])
+            raise ConnectionResetError()
+        shop.upload = upload
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.deliver()
+        self.assertEqual(seen, [[(True, False)]])
+        self.assertEqual([(r["sending"], r["cut"], r["reason"]) for r in self.c.view()["sent"]], [(False, True, "offline")])
+
+    def test_twenty_rows_or_all_of_them(self):
+        f = os.path.join(self.tmp.name, "p.gcode")
+        pathlib.Path(f).write_text("G28\n", encoding="utf-8")
+        for n in range(23):
+            self.c.send(f, name=f"p{n}.gcode")
+        v = self.c.view()
+        self.assertEqual((len(v["sent"]), v["sent"][-1]["file"]), (20, "p22.gcode"))
+        self.assertEqual(v["listed"], {"files": 23, "bytes": 23 * 4, "all": False, "more": True})
+        self.c.show_all = True
+        self.assertEqual((len(self.c.view()["sent"]), self.c.view()["listed"]["all"]), (23, True))
 
     def test_an_export_that_could_not_be_kept_is_said_in_the_tab(self):
         self.c.clock = self.c.outbox.clock
@@ -1052,9 +1105,9 @@ class TabScript(unittest.TestCase):
             "Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps."})
         self.assertEqual(en["queueCard"], {"neverAnswered": False, "answered": True}, "no answer yet is not \"no jobs\"")
         self.assertEqual(en["notKept"], [
-            "a.gcode / Not sent · this computer's disk is full. Make room, then export again",
-            "b.gcode / Not sent · couldn't make a copy to send. Export again"])
-        self.assertEqual(ar["notKept"][0], "a.gcode / لم يُرسَل · قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى")
+            "a.gcode / Not sent · this computer's disk is full. Make room, then export again | Remove",
+            "b.gcode / Not sent · couldn't make a copy to send. Export again | Remove"])
+        self.assertEqual(ar["notKept"][0], "a.gcode / لم يُرسَل · قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى | إزالة")
         self.assertEqual(en["notTold"], {"shown": True, "text": "Unpaired here, but Khayt couldn't be told. "
                                          "If this computer is still listed in its Connected apps, click Sign out… there."})
         self.assertIn("«تسجيل الخروج…»", ar["notTold"]["text"])
@@ -1082,6 +1135,43 @@ class TabScript(unittest.TestCase):
         self.assertEqual(m["redrawn"], m["refused"], "a new view closes nothing and overwrites nothing")
         self.assertFalse(m["moved"]["shown"])
         self.assertEqual(ar["move"]["refused"]["why"], "هذا ليس خيط الذي اقترن به هذا الجهاز. بقي العنوان السابق.")
+
+    def test_remove_and_show_all(self):
+        # Figma page 20, R1–R3 (481:325, 481:481, 481:597) and their spec (481:733).
+        js = tab.HTML.split("<script>")[1].split("</script>")[0]
+        out = json.loads(subprocess.run(["node", str(pathlib.Path(__file__).parent / "tab_smoke.js")], input=js,
+                                        capture_output=True, text=True, encoding="utf-8", check=True,
+                                        env={**os.environ, "TZ": "UTC"}).stdout)
+        en, ar = out["en"]["remove025"], out["ar"]["remove025"]
+        self.assertEqual(en["rows"], [
+            "test_cube.gcode|Not sent · the shop's inbox is full|18 MB|Send again|Remove",
+            "Bracket_PLA.gcode|Waiting: this computer's clock and Khayt's don't match|9 MB|Remove",
+            "Vase_tall.gcode|Waiting: the upload was cut off, trying again|64 MB|Remove",
+            "Going.gcode|Sending…|2 MB",
+            "Clip.gcode|In the Khayt inbox",
+            "34 files · their copies here take 412 MB|Show all"])
+        only = " Files in your own folders are not touched. If you never exported it, you'd have to slice it again."
+        self.assertEqual(en["asks"], [
+            "Remove test_cube.gcode?|This deletes only the copy kept here for sending (18 MB)." + only + "|Remove|Cancel",
+            "Remove Bracket_PLA.gcode?|It won't be sent. This deletes only the copy kept here for sending (9 MB)." + only + "|Remove|Cancel",
+            "Remove Vase_tall.gcode?|Your shop may already have this file. Check in Khayt.|"
+            "Sending stops. This deletes only the copy kept here for sending (64 MB)." + only + "|Remove|Cancel"])
+        self.assertIn("already gone, so this only takes the row off the list", en["gone"])
+        self.assertEqual(en["open"], [1, 1, 1], "one question at a time")
+        self.assertEqual(en["focus"], ["no:r1", "no:r2", "no:r3"], "Cancel has the focus")
+        self.assertEqual(en["cancelled"], {"open": 0, "focus": "remove:r3", "posted": []})
+        self.assertEqual(en["escaped"], 0)
+        self.assertEqual(en["whileSending"], 1, "a question on screen stays while a try is under way")
+        self.assertEqual(en["delivered"], {"open": 0, "row": "test_cube.gcode|In the Khayt inbox"})
+        self.assertEqual(en["yes"], [{"type": "remove", "id": "r1"}])
+        self.assertEqual(en["all"], [{"type": "all", "on": True}, {"type": "all", "on": False}])
+        self.assertEqual(en["foot"], ["34 files · their copies here take 412 MB|Show fewer", "One file · its copy here takes 1 KB",
+                                      "2 files · their copies here take 1.2 GB", "3 files", None])
+        self.assertEqual(ar["foot"][0], "34 ملفًا · تشغل نسخها هنا \u2066412\u2069 ميغابايت|عرض أقل")
+        self.assertEqual(ar["foot"][1:4], ["ملف واحد · تشغل نسخته هنا \u20661\u2069 كيلوبايت",
+                                           "ملفان · تشغل نسختاهما هنا \u20661.2\u2069 غيغابايت", "3 ملفات"])
+        self.assertTrue(ar["asks"][0].startswith("إزالة \u2066test_cube.gcode\u2069؟|"))
+        self.assertTrue(ar["asks"][0].endswith("|إزالة|رجوع"))
 
     def test_the_step_named_in_the_notice_is_the_one_orca_lists(self):
         with open(os.path.join(os.path.dirname(app.__file__), "plugin.py"), encoding="utf-8") as f:

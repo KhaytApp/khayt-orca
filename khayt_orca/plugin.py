@@ -232,6 +232,11 @@ class _Tab(orca.pages.PagesPluginCapabilityBase):
         elif kind == "again":
             _may_reach(c)
             c.send_again(data.get("id"))
+        elif kind == "remove":
+            c.remove(data.get("id"))            # files in Orca's data folder only: no question, no thread
+        elif kind == "all":
+            c.show_all = data.get("on") is True
+            self._push()
         elif kind == "move":
             # As for pairing: Orca's question about the new address belongs on this thread.
             try:
