@@ -250,6 +250,35 @@ class OrcaExport(Entry):
             self.assertEqual(t.sent, [says])
         self.assertEqual(set(tried), {"http://192.0.2.35:3219"})
 
+    def test_refresh_asks_the_shop_at_once_and_always_answers_the_page(self):
+        # The page's button waits for the next view: one comes also when Khayt doesn't answer.
+        import threading
+        from tests.test_app import FakeShop
+        for answer, problem in ((({"jobs": []}, "e1"), None), (OSError("gone"), "offline")):
+            with self.subTest(problem=problem):
+                c = self._paired()
+                c._proved_for = c.paired            # the shop has answered before
+                main, got = [], threading.Event()
+                FakeShop.queue_answer, FakeShop.self_answer = answer, None
+                self.addCleanup(setattr, FakeShop, "queue_answer", None)
+                ask, done = c.refresh_queue, c.refresh_now
+
+                def queue(now=False):
+                    main.append((now, threading.current_thread() is threading.main_thread()))
+                    return ask(now=now)
+
+                def finished():
+                    done()
+                    got.set()
+                c.refresh_queue, c.refresh_now = queue, finished
+                t = self.plugin._Tab()
+                deliver(t, {"type": "refresh"})
+                self.assertTrue(got.wait(5))
+                self.assertEqual(main, [(True, False)], "the person asked, and never on Orca's main thread")
+                self.assertEqual(sum(x.startswith("queue") for x in FakeShop.calls), 1)
+                self.assertEqual(t.sent[-1]["type"], "view")
+                self.assertEqual(t.sent[-1]["view"]["problem"], problem)
+
     def test_quantity_and_retry_ask_the_mac_on_a_thread(self):
         import threading
         c = self._paired()

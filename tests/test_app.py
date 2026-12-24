@@ -1189,6 +1189,10 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["pressed"], [{"type": "again", "id": "i1"}])
         self.assertEqual((en["version"], ar["version"]), ("Version 0.2.4", "الإصدار \u20660.2.4\u2069"))
         self.assertEqual(en["polled"], [{"type": "step"}], "looks at the preset only while paired and in view")
+        for words, w, busy in ((en, "Refresh", "Refreshing…"), (ar, "تحديث", "جارٍ التحديث…")):
+            back = {"text": w, "off": False}
+            self.assertEqual(words["refresh"], {"posted": [{"type": "refresh"}], "pressed": {"text": busy, "off": True},
+                                                "answered": back, "offline": back})
         s = en["stranger"]
         self.assertEqual((s["card"], s["below"], s["problem"]), (True, False, False), "said once, buttons once")
         self.assertEqual(s["rows"], ["c.gcode / Waiting: this Khayt doesn't know this computer"])
