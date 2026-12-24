@@ -21,12 +21,18 @@ shows the zip's SHA-256, which is the same file as on this repository's release.
    OrcaSlicer asks once whether the plugin may create threads: answer **Yes**. It sends files
    and asks Khayt in the background, so it can't run without them (answering No leaves it off,
    and OrcaSlicer asks again next time you turn it on).
+   **This computer needs the internet for this step**: OrcaSlicer downloads the encryption
+   library the plugin uses (`cryptography`). After that, your own network is enough.
 4. Open the **Khayt** tab and pair with the computer running Khayt (type the address
    Khayt shows). OrcaSlicer asks once whether the plugin may reach that address:
    answer **Allow** (never *Full access*).
 5. Both screens show the same 6-digit number. Check it, then approve in Khayt.
 6. To send files: in Process ▸ Others (Advanced on), under *Slicing Pipeline Plugin*, click
    **Add plugin** and pick **Khayt: send to inbox**. Then export the G-code as usual.
+
+**"Khayt did not answer"?** Check that Khayt is open and that both computers are on the same
+network. On a Mac, also look in System Settings ▸ Privacy & Security ▸ Local Network: OrcaSlicer
+must be on there. Without that, macOS lets it reach nothing on your network, and Khayt looks switched off.
 
 **Updating:** in File ▸ Plugins delete the old version, install the new file and activate it.
 You stay paired. OrcaSlicer forgets what it allowed the old version, so it asks once more, in
@@ -50,9 +56,11 @@ General ▸ Language & Region; Windows: Settings ▸ Time & language). OrcaSlice
 list has no Arabic, so the tab does not follow it.
 
 Turning **Accept files from slicers** off stops every slicer sending. Files exported meanwhile
-wait for as long as it is off and are sent when it is on again, with no new pairing. **Sign out…** in Connected apps, or changing Khayt's LAN PIN, removes the
-slicer from the shop: the tab then says Khayt doesn't know this computer. Click **Unpair**, then
-pair again.
+wait for as long as it is off and are sent when it is on again, with no new pairing.
+**Sign out…** in Connected apps removes the slicer from the shop: the tab then says Khayt
+doesn't know this computer. Click **Unpair**, then pair again. (In early Khayt versions a new
+LAN PIN did the same; now it keeps slicers paired.) While no shop is paired, exports work as
+usual, but nothing is kept to send later.
 
 ## What it does
 
@@ -60,7 +68,7 @@ pair again.
   click **Pair a slicer**; in the plugin you enter the address Khayt shows. Both screens show
   the same 6-digit number: check it, then approve in Khayt. The plugin never sees your LAN PIN.
 - **Sends each exported file to the From slicer inbox.** Files wait in a local outbox until the
-  Mac takes them, so a Mac that is off or busy loses nothing; the plugin deletes its own
+  shop's Khayt takes them, so one that is off or busy loses nothing; the plugin deletes its own
   copy three days after Khayt confirms it has the file. In Khayt, the shop decides what
   each file becomes. Nothing creates a job, a quote or a print on its own, and the plugin never
   starts a print. A file only goes to the shop it was exported for: one still waiting when
@@ -78,7 +86,7 @@ pair again.
   the tab says it doesn't know this computer. The pairing and the waiting files are kept, and
   sending starts again when your shop's Khayt answers there or you change the address.
 - **Shows the shop's queue**: each open job's number, stage and machine, and the name of a file
-  you sent for it. Never a job title, customer or note: the Mac does not send them.
+  you sent for it. Never a job title, customer or note: Khayt does not send them.
 - **Shows the shop's price for the plate you just exported, only if the shop allows it.** Prices
   appear only if the shop turns on *Show prices in OrcaSlicer* in Khayt and grants this device.
   Khayt prices the plate with the shop's own rates; the plugin only shows the figure Khayt sends,
@@ -86,8 +94,8 @@ pair again.
   Choose a quantity and Khayt prices it again. If Khayt can't be reached, the tab says so and
   shows no number. Prices need a Khayt release that has them switched on.
 
-Its key opens only the plugin's own routes on the Mac, never your book or customers. On your
-network, what you sliced and the price are encrypted, and every answer from the Mac is signed. The
+Its key opens only the plugin's own routes in Khayt, never your book or customers. On your
+network, what you sliced and the price are encrypted, and every answer from Khayt is signed. The
 G-code file itself is checked against the hash it was announced with.
 
 ## Code

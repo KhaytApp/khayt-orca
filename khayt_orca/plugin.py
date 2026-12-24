@@ -154,7 +154,8 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
 
 def _why(e: Exception) -> str:
     """Why an address could not be used, as the tab names it."""
-    return "permission" if isinstance(e, PermissionError) else "offline" if isinstance(e, OSError) else "address"
+    # A firewall's or the system's own refusal is a PermissionError too: allowing it in OrcaSlicer cannot help.
+    return "permission" if pairing.refused(e) else "offline" if isinstance(e, OSError) else "address"
 
 
 class _Tab(orca.pages.PagesPluginCapabilityBase):

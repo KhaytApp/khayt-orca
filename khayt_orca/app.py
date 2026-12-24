@@ -11,6 +11,7 @@ plugin's own outbox. There is no customer data to show: the Mac never sends any.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import json
 import os
 import sys
@@ -79,6 +80,7 @@ class Controller:
         self.queue: Optional[dict] = None
         self.etag: Optional[str] = None
         self.problem: Optional[str] = None
+        self._not_kept: list = []               # exports no copy could be made of (memory only)
         self.queue_at: Optional[float] = None   # when the Mac last answered the queue (epoch s)
         # The price block. MEMORY ONLY: never written to disk, the outbox or a log.
         # `price` is what the tab draws (None: no block); `_plate` the last export's facts.
@@ -244,7 +246,7 @@ class Controller:
             if p == self.paired:
                 return
             self.paired = p
-            self.queue, self.etag, self.problem = None, None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
             self._forget_price()
             self._moved = p is not None
         self._wake.set()
@@ -278,7 +280,7 @@ class Controller:
         with self._lock:
             self.paired = p
             self._save_paired(p)
-            self.queue, self.etag, self.problem = None, None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
             self._forget_price()
         self._wake.set()
         self._changed()
@@ -315,18 +317,33 @@ class Controller:
         return None
 
     def forget_pairing(self, tell_the_mac: bool = True) -> None:
+        """Forget it here first, so the tab says so at once: with Khayt off, telling it can take
+        half a minute to fail."""
         self._reload()
-        if tell_the_mac and self.paired and not self.stranger:
-            try:
-                self.shop().unpair()
-            except (transport.ShopError, OSError):
-                pass  # the Mac may already have removed it; forgetting here is what matters
+        was, tell = self.paired, tell_the_mac and not self.stranger
         with self._lock:
             self.paired = None
             self._save_paired(None)
-            self.queue, self.etag = None, None
+            self.queue, self.etag, self.queue_at, self.problem = None, None, None, None
+            self._not_kept = []
             self._forget_price()
         self._changed()
+        if not was or not tell_the_mac:
+            return
+        try:
+            if not tell:
+                raise transport.NotPaired()     # whoever is there now is told nothing
+            self._shop_of(was).unpair()
+        except (transport.ShopError, OSError) as e:
+            if getattr(e, "signed", False) and e.reason in transport.UNKNOWN_DEVICE:
+                return                          # the shop had removed it already
+            # The key is gone from this computer, but Khayt goes on listing it until someone
+            # signs it out there: the tab says so.
+            with self._lock:
+                if self.paired:
+                    return
+                self.problem = "not-told"
+            self._changed()
 
     def shop(self):
         if not self.paired:
@@ -371,7 +388,15 @@ class Controller:
         self._reload()
         with self._lock:
             under = self.paired.device_id if self.paired else ""
-        item = self.outbox.add(gcode_path, name=name, pairing=under, **capture_kw)
+        try:
+            item = self.outbox.add(gcode_path, name=name, pairing=under, **capture_kw)
+        except Exception as e:                  # OrcaSlicer only logs it, so the tab says it
+            full = isinstance(e, OSError) and e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None))
+            self._note_not_kept(os.path.basename(name or gcode_path),
+                                "disk-full" if full else "wrong-kind" if isinstance(e, ValueError) else "not-kept")
+            self._changed()
+            raise
+        self._note_not_kept(item["file"], None)
         # A new plate: the old price is not this plate's. Quantity starts at 1 again,
         # and the worker asks the Mac (never this thread: it is Orca's export).
         with self._lock:
@@ -384,6 +409,12 @@ class Controller:
         self._wake.set()
         self._changed()
         return item
+
+    def _note_not_kept(self, file: str, why: Optional[str]) -> None:
+        """One row for each file name, until the same name is exported and kept."""
+        with self._lock:
+            rest = [n for n in self._not_kept if n["file"] != file]
+            self._not_kept = (rest + [{"file": file, "why": why, "at": self.clock()}])[-5:] if why else rest
 
     def _earlier(self, item: dict) -> bool:
         """Sent (or exported) under a pairing that is not this one. The shop keeps a
@@ -527,7 +558,7 @@ class Controller:
                 self.problem = e.reason
         except OSError as e:
             self._heard(asked, e)
-            if not self.blocked:
+            if self.paired is asked and not self.blocked:
                 self.problem = "offline"
         self._changed()
         return self.queue
@@ -764,6 +795,11 @@ class Controller:
             if row["again"] and row["reason"] == "earlier-pairing":
                 row["reason"] = "other"         # put aside by a window still on an old pairing: it is this shop's
         self._mark_same(sent, items)
+        with self._lock:
+            lost = list(self._not_kept)
+        for n in reversed(lost):                # in its place by time, among the rows of the outbox
+            sent.insert(sum(i["queuedAt"] <= n["at"] for i in items),
+                        {"id": "", "file": n["file"], "state": "failed", "reason": n["why"], "again": False, "shop": None})
         return {
             "paired": bool(self.paired),
             "shop": (q.get("shop") or {}).get("name") if isinstance(q.get("shop"), dict) else None,

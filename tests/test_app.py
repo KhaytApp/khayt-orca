@@ -1,5 +1,7 @@
 """The plugin's controller: what the tab may show, sending, and losing the pairing."""
 
+import dataclasses
+import errno
 import json
 import os
 import shutil
@@ -69,6 +71,13 @@ class ControllerTests(unittest.TestCase):
         self.c.paired = PAIRED
         self.c._save_paired(PAIRED)
         self.c._proved_for = PAIRED         # the shop has answered; Stranger, below, starts without
+        # Windows' clock ticks every 15 ms: two exports in one tick would come in any order.
+        last = [0.0]
+
+        def later():
+            last[0] = max(last[0] + 1e-4, time.time())
+            return last[0]
+        self.c.outbox.clock = later
 
     def tearDown(self):
         self.c.stop()
@@ -546,6 +555,90 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(FakeShop.calls, ["unpair"])
         self.assertIsNone(app.Controller(self.c.root, shop_factory=FakeShop).paired)
 
+    def test_unpair_is_done_here_before_khayt_is_told(self):
+        # With Khayt off, telling it can take half a minute to fail; the tab said nothing meanwhile.
+        FakeShop.queue_answer = ConnectionRefusedError()
+        self.c.refresh_queue()
+        seen = []
+        shop = FakeShop("", PAIRED)
+
+        def unpair():
+            seen.append((self.c.view()["paired"], os.path.exists(os.path.join(self.c.root, app.PAIRED_FILE))))
+            raise ConnectionRefusedError()
+        shop.unpair = unpair
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.forget_pairing()
+        self.assertEqual(seen, [(False, False)])
+        self.assertEqual(self.c.view()["problem"], "not-told", "Khayt goes on listing this computer: said")
+
+    def test_not_told_is_said_only_when_khayt_may_still_list_this_computer(self):
+        shop = FakeShop("", PAIRED)
+        self.c.shop_factory = lambda base, paired: shop
+        for answer, said in ((None, None), (ShopError(401, "device-unknown", body={}), None),       # signed: gone already
+                             (ShopError(401, "device-unknown"), "not-told"),                         # anyone could say that
+                             (ShopError(403, "connectors-off", body={}), "not-told"),
+                             (TimeoutError(), "not-told")):
+            def unpair(a=answer):
+                if a:
+                    raise a
+            shop.unpair = unpair
+            self.c.paired = PAIRED
+            self.c._save_paired(PAIRED)
+            self.c.forget_pairing()
+            self.assertEqual(self.c.view()["problem"], said, repr(answer))
+        self.c.paired = PAIRED
+        self.c._save_paired(PAIRED)
+        self.c.forget_pairing(tell_the_mac=False)
+        self.assertIsNone(self.c.view()["problem"], "the shop removed it itself")
+
+    def test_an_export_that_could_not_be_kept_is_said_in_the_tab(self):
+        self.c.clock = self.c.outbox.clock
+        f = os.path.join(self.tmp.name, "plate.gcode")
+        pathlib.Path(f).write_text("G28\n", encoding="utf-8")
+        self.c.send(f, name="before.gcode")
+        real = self.c.outbox._save
+
+        def full(item):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        self.c.outbox._save = full
+        with self.assertRaises(OSError):
+            self.c.send(f, name="a.gcode")
+        self.assertEqual(len(os.listdir(self.c.outbox.root)), 1, "no copy left behind without a row")
+        self.c.outbox._save = real
+        with self.assertRaises(OSError):
+            self.c.send(f + ".gone", name="b.gcode")
+        with self.assertRaises(ValueError):
+            self.c.send(f, name="c.stl")
+        self.c.send(f, name="after.gcode")
+        rows = [(r["file"], r["state"], r["reason"], r["again"]) for r in self.c.view()["sent"]]
+        self.assertEqual(rows, [("before.gcode", "new", None, False), ("a.gcode", "failed", "disk-full", False),
+                                ("b.gcode", "failed", "not-kept", False), ("c.stl", "failed", "wrong-kind", False),
+                                ("after.gcode", "new", None, False)])
+        self.assertEqual(self.c.view()["waiting"], 2)
+        self.c.send(f, name="a.gcode")
+        self.assertEqual([r["state"] for r in self.c.view()["sent"] if r["file"] == "a.gcode"], ["new"], "exported again")
+
+    def test_a_new_pairing_starts_without_the_last_shops_time(self):
+        FakeShop.queue_answer = ({"jobs": []}, "e")
+        self.c.refresh_queue()
+        self.assertIsNotNone(self.c.view()["updatedAt"])
+        self.c.forget_pairing()
+        self.c.paired = dataclasses.replace(PAIRED, device_id="dev_AnotherShop")
+        FakeShop.self_answer = ConnectionRefusedError()
+        self.c.refresh_queue()
+        v = self.c.view()
+        self.assertEqual((v["problem"], v["updatedAt"]), ("offline", None), "this shop never answered")
+
+    def test_a_late_failure_says_nothing_once_unpaired(self):
+        def gone(etag=None):
+            self.c.paired = None
+            raise ConnectionRefusedError()
+        shop = FakeShop("", PAIRED)
+        shop.queue = gone
+        self.c.shop_factory = lambda base, paired: shop
+        self.c.refresh_queue()
+        self.assertIsNone(self.c.view()["problem"])
+
     @unittest.skipIf(sys.platform == "win32", "POSIX file modes")
     def test_the_key_file_is_the_users_alone(self):
         mode = stat.S_IMODE(os.stat(os.path.join(self.c.root, app.PAIRED_FILE)).st_mode)
@@ -954,6 +1047,25 @@ class TabScript(unittest.TestCase):
             "Khayt couldn't answer just now, trying again.", "Khayt couldn't answer just now, trying again.",
             "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
             "Khayt did not answer. Check the address and that Khayt is open, then click Pair again."])
+        # Answered, but something is wrong: never "Couldn't reach Khayt", and what to do stays on screen.
+        self.assertEqual(en["offNow"], {"fresh": "Not connected to your shop · showing 11:02", "shown": True, "text":
+            "Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps."})
+        self.assertEqual(en["queueCard"], {"neverAnswered": False, "answered": True}, "no answer yet is not \"no jobs\"")
+        self.assertEqual(en["notKept"], [
+            "a.gcode / Not sent · this computer's disk is full. Make room, then export again",
+            "b.gcode / Not sent · couldn't make a copy to send. Export again"])
+        self.assertEqual(ar["notKept"][0], "a.gcode / لم يُرسَل · قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى")
+        self.assertEqual(en["notTold"], {"shown": True, "text": "Unpaired here, but Khayt couldn't be told. "
+                                         "If this computer is still listed in its Connected apps, click Sign out… there."})
+        self.assertIn("«تسجيل الخروج…»", ar["notTold"]["text"])
+        p = en["pairing"]
+        self.assertEqual(p["posted"], [{"type": "pair", "address": "192.0.2.20", "name": "OrcaSlicer"}], "Enter pairs, once")
+        self.assertTrue(p["oldErrorGone"])
+        self.assertEqual(p["why"], [
+            "Khayt isn't waiting for a slicer. In Connected apps click Pair a slicer, then click Pair here within two minutes.",
+            "Khayt is pairing another slicer. Try again in a minute.",
+            "The pairing was declined in Khayt. If that was a mistake, click Pair again.",
+            "Nobody approved this in Khayt in time. Click Pair a slicer there, then click Pair again."])
         self.assertEqual(ar["problems"][3], "لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.")
         u = en["unpair"]                    # asks first only while files wait (S4)
         self.assertEqual(u["words"][:2], ["One file is still waiting and won't be sent.", "2 files are still waiting and won't be sent."])

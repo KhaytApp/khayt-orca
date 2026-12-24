@@ -72,7 +72,7 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 
 <div class="card" id="pairCard" hidden><h2 data-w="pairTitle"></h2><div class="row" style="flex-wrap:wrap">
   <div class="grow muted" style="white-space:normal" data-w="pairHow"></div>
-  <input id="addr" placeholder="192.0.2.20:3219" autocomplete="off"><button class="primary" id="pairBtn" data-w="pair"></button>
+  <label class="vh" for="addr" data-w="moveTitle"></label><input id="addr" dir="ltr" placeholder="192.0.2.20:3219" autocomplete="off" spellcheck="false"><button class="primary" id="pairBtn" data-w="pair"></button>
 </div><div class="row" id="checkRow" hidden><div class="grow"><span data-w="checkHow"></span>
   <div class="check" id="check" dir="ltr"></div></div></div></div>
 
@@ -95,7 +95,9 @@ const WORDS = {
       'hash-mismatch': 'arrived damaged', 'gave-up': "Khayt didn't answer",
       'maybe-there': 'the shop may already have had this file',
       'unknown-slice': 'the shop no longer expected this file', 'not-awaiting-file': 'the shop no longer expected this file',
-      'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired', other: "couldn't be sent"},
+      'device-revoked': 'this computer was unpaired', 'device-unknown': 'this computer was unpaired',
+      'disk-full': "this computer's disk is full. Make room, then export again", 'not-kept': "couldn't make a copy to send. Export again",
+      other: "couldn't be sent"},
     // Refused, but not provably by the shop, so the file waits: the row still says why.
     waitWhy: (r) => 'Waiting: ' + r, whyWait: {'device-clock': "this computer's clock and Khayt's don't match",
       'unsigned-answer': "couldn't check that the answer came from your shop", other: "Khayt didn't take it yet, trying again",
@@ -109,6 +111,7 @@ const WORDS = {
     problems: {offline: "Khayt didn't answer. Check that it is open on the shop's computer.",
       'unsigned-answer': "Couldn't check that the answer came from your shop. Nothing is sent until that can be checked.",
       'device-clock': "This computer's clock and Khayt's don't match. Set both to the right time.",
+      'not-told': "Unpaired here, but Khayt couldn't be told. If this computer is still listed in its Connected apps, click Sign out… there.",
       unpaired: 'The shop unpaired this computer. Pair again to send files.', other: "Khayt couldn't answer just now, trying again.",
       permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Click Refresh, then allow it.'},
     pair_other: "Pairing didn't finish. Look at Khayt on the computer, then click Pair again.",
@@ -117,6 +120,10 @@ const WORDS = {
     pair_permission: 'OrcaSlicer needs your OK to reach the computer running Khayt. Allow it, then click Pair again.',
     pair_offline: 'Khayt did not answer. Check the address and that Khayt is open, then click Pair again.',
     pair_address: 'Type the address Khayt shows, like 192.0.2.20:3219.',
+    'pair_pairing-closed': "Khayt isn't waiting for a slicer. In Connected apps click Pair a slicer, then click Pair here within two minutes.",
+    'pair_pairing-busy': 'Khayt is pairing another slicer. Try again in a minute.',
+    pair_denied: 'The pairing was declined in Khayt. If that was a mistake, click Pair again.',
+    pair_expired: 'Nobody approved this in Khayt in time. Click Pair a slicer there, then click Pair again.',
     // Keyed on the server's reason, never its English: each Khayt app names its own place for the switch.
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
@@ -164,7 +171,9 @@ const WORDS = {
       'hash-mismatch': 'وصل تالفًا', 'gave-up': 'لم يردّ خيط',
       'maybe-there': 'ربما وصل هذا الملف إلى الورشة من قبل',
       'unknown-slice': 'لم تعد الورشة تنتظر هذا الملف', 'not-awaiting-file': 'لم تعد الورشة تنتظر هذا الملف',
-      'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز', other: 'تعذّر الإرسال'},
+      'device-revoked': 'أُلغي إقران هذا الجهاز', 'device-unknown': 'أُلغي إقران هذا الجهاز',
+      'disk-full': 'قرص هذا الجهاز ممتلئ. وفّر مساحة ثم صدِّره مرة أخرى', 'not-kept': 'تعذّر حفظ نسخة لإرسالها. صدِّره مرة أخرى',
+      other: 'تعذّر الإرسال'},
     waitWhy: (r) => 'بانتظار الإرسال: ' + r, whyWait: {'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك', other: 'لم يقبله خيط بعد، وستُعاد المحاولة',
       permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى خيط'},
@@ -177,6 +186,7 @@ const WORDS = {
     problems: {offline: 'لم يردّ خيط. تحقّق من أنه مفتوح على حاسوب الورشة.',
       'unsigned-answer': 'تعذّر التحقق من أن الرد من ورشتك. لن يُرسَل شيء قبل التحقق من ذلك.',
       'device-clock': 'ساعة هذا الجهاز لا تطابق ساعة خيط. اضبط الساعتين على الوقت الصحيح.',
+      'not-told': 'أُلغي الإقران هنا، لكن تعذّر إبلاغ خيط. إن كان هذا الجهاز ما زال مدرجًا في «التطبيقات المتصلة»، فاضغط «تسجيل الخروج…» هناك.',
       unpaired: 'ألغت الورشة إقران هذا الجهاز. أقرنه مرة أخرى لإرسال الملفات.', other: 'لم يتمكّن خيط من الرد الآن، وستُعاد المحاولة.',
       permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اضغط «تحديث» ثم اسمح بذلك.'},
     pair_other: 'لم يكتمل الإقران. راجع خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
@@ -185,6 +195,10 @@ const WORDS = {
     pair_permission: 'يحتاج OrcaSlicer إلى موافقتك للوصول إلى الحاسوب الذي يعمل عليه خيط. اسمح بذلك ثم اضغط «إقران» مرة أخرى.',
     pair_offline: 'لم يردّ خيط. تحقّق من العنوان ومن أن تطبيق خيط مفتوح، ثم اضغط «إقران» مرة أخرى.',
     pair_address: 'اكتب العنوان الذي يعرضه خيط، مثل 192.0.2.20:3219.',
+    'pair_pairing-closed': 'خيط لا ينتظر برنامج تقطيع الآن. في «التطبيقات المتصلة» اضغط «إقران برنامج تقطيع»، ثم اضغط «إقران» هنا خلال دقيقتين.',
+    'pair_pairing-busy': 'يُقرن خيط الآن برنامج تقطيع آخر. حاول مرة أخرى بعد دقيقة.',
+    pair_denied: 'رُفض الإقران في خيط. إن كان ذلك عن طريق الخطأ، فاضغط «إقران» مرة أخرى.',
+    pair_expired: 'لم يوافق أحد على الإقران في خيط في الوقت المحدد. اضغط «إقران برنامج تقطيع» هناك، ثم اضغط «إقران» مرة أخرى.',
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
@@ -341,18 +355,21 @@ function draw(v) {
   $('unpairWhat').textContent = v.waiting ? W.unpairWhat(v.waiting) : '';
   $('version').textContent = v.version ? W.version(ltr(v.version)) : '';
   $('pairCard').hidden = v.paired; $('actions').hidden = !v.paired;
-  $('queueCard').hidden = !v.paired; $('machinesCard').hidden = !v.paired || !v.machines.length;
+  $('queueCard').hidden = !v.paired || !v.updatedAt;   // not asked yet, or no answer yet: "no jobs" would be a guess
+  $('machinesCard').hidden = !v.paired || !v.machines.length;
   $('sentCard').hidden = !v.sent.length;
   // When the queue is current: "updated 14:02". When a refresh failed: amber, and the
   // last good queue stays on screen (Figma page 20, frame B). Latin digits in both languages.
   const at = v.updatedAt ? new Date(v.updatedAt).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'}) : null;
   const stale = !!(v.paired && v.problem && at);
+  // Only "offline" is said whole by that line. Whatever else is wrong keeps its own sentence, which says what to do.
+  const silent = v.problem === 'offline';
   // Current: one line, "Sample Print Shop · updated 14:02". Stale: the amber line
   // takes its place (frame B).
   $('shop').textContent = (v.shop ? v.shop : W.tagline) + (at && !stale ? ' · ' + W.updated(at) : '');
   $('shop').hidden = stale; $('fresh').hidden = !stale;
-  $('fresh').textContent = !stale ? '' : stranger ? W.staleStranger(at) : W.stale(at);
-  $('problem').hidden = !v.problem || (stale && v.problem !== 'permission') || stranger; $('problem').textContent = !v.problem ? ''
+  $('fresh').textContent = !stale ? '' : silent || v.problem === 'permission' ? W.stale(at) : W.staleStranger(at);
+  $('problem').hidden = !v.problem || (stale && silent) || stranger; $('problem').textContent = !v.problem ? ''
     : String(v.problem).startsWith('khayt-') && own(W, v.problem) ? W[v.problem] : own(W.problems, v.problem) ? W.problems[v.problem] : W.problems.other;
   $('refresh').disabled = false; $('refresh').textContent = W.refresh;
   // No jobs yet: one line says both (the Dec 12 run read "2 in the inbox" beside "no jobs" as a contradiction).
@@ -382,7 +399,7 @@ function draw(v) {
     const why = failed ? (own(W.why, s.reason) ? W.why[s.reason] : W.why.other) : '';
     const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
     const cls = failed ? 'warn' : 'muted';
-    if (!s.again && !held) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
+    if (!s.again && !held && !['disk-full', 'not-kept'].includes(s.reason)) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
     // Two lines: the file over why it waits, and "Send again" where that can help.
     const two = document.createElement('div'); two.className = 'two';
     for (const [text, c] of [[s.file, 'mono'], [line, cls]]) {
@@ -402,7 +419,12 @@ orca.onMessage((m) => {
   if (m.type === 'move-failed') { saving = false; moveWhy = m.reason; sayMove(); }
   if (m.type === 'pair-failed') { $('problem').hidden = false; $('problem').textContent = own(W, 'pair_' + m.reason) ? W['pair_' + m.reason] : W.pair_other; }
 });
-$('pairBtn').onclick = () => { $('pairBtn').disabled = true; orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'}); };
+function pair() {
+  if ($('pairBtn').disabled) return;
+  $('pairBtn').disabled = true; $('problem').hidden = true;   // what the last try said is over
+  orca.postMessage({type: 'pair', address: $('addr').value, name: 'OrcaSlicer'});
+}
+$('pairBtn').onclick = pair; $('addr').onkeydown = (e) => { if (e.key === 'Enter') pair(); };
 $('refresh').onclick = () => { $('refresh').disabled = true; $('refresh').textContent = W.refreshing; orca.postMessage({type: 'refresh'}); };
 $('unpair').onclick = $('strangerUnpair').onclick = () => {
   if (!lastView || !lastView.waiting) return orca.postMessage({type: 'unpair'});

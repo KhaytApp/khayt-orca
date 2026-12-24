@@ -89,7 +89,7 @@ class Compat(unittest.TestCase):
         self.assertEqual((m["id"], m["version"], m["host"], m["hostVersion"]),
                          ("com.khaytapp.orca", compat.VERSION, "orca", ">=2.5.1"))
         self.assertNotIn("printer:send", m["scopes"], "v1 never prints")
-        self.assertEqual(m["hostPermissions"], ["threading"], "its files are in Orca's own folder")
+        self.assertEqual(m["hostPermissions"], ["threading", "network_http"], "its files are in Orca's own folder")
         json.dumps(m)
 
     def test_the_record_names_each_khayt_release_that_carries_the_routes(self):

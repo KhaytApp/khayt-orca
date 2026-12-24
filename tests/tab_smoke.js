@@ -119,6 +119,19 @@ function run(lang, saved) {
     out.permission = { shown: !els.problem.hidden, text: els.problem.textContent, refresh: !els.actions.hidden, rows: rows() };
     out.problems = ['offline', 'unsigned-answer', 'khayt-too-old', 'call 555', 'constructor'].map((problem) => { view({ problem, updatedAt: null }); return els.problem.textContent; })
       .concat(['call 555', 'offline'].map((reason) => { handler({ type: 'pair-failed', reason }); return els.problem.textContent; }));
+    view({ problem: 'khayt-switched-off', updatedAt: Date.UTC(2026, 10, 19, 11, 2) });
+    out.offNow = { fresh: els.fresh.textContent, shown: !els.problem.hidden, text: els.problem.textContent };
+    view({ problem: 'offline', updatedAt: null }); out.queueCard = { neverAnswered: !els.queueCard.hidden };
+    view({ updatedAt: Date.UTC(2026, 10, 19, 11, 2) }); out.queueCard.answered = !els.queueCard.hidden;
+    view({ sent: ['not-kept', 'disk-full'].map((reason, n) => ({ id: '', file: 'ba'[n] + '.gcode', state: 'failed', reason, shop: null, again: false })) });
+    out.notKept = rows();
+    view({ paired: false, problem: 'not-told' }); out.notTold = { shown: !els.problem.hidden, text: els.problem.textContent };
+    view({ paired: false }); posted.length = 0;
+    handler({ type: 'pair-failed', reason: 'offline' });
+    els.addr.value = '192.0.2.20'; els.addr.onkeydown({ key: 'Enter' }); els.pairBtn.onclick();
+    out.pairing = { posted: posted.slice(), oldErrorGone: els.problem.hidden };
+    out.pairing.why = ['pairing-closed', 'pairing-busy', 'denied', 'expired'].map((reason) => { handler({ type: 'pair-failed', reason }); return els.problem.textContent; });
+    view(); posted.length = 0;
     const ask = out.unpair = { words: [1, 2, 5, 12].map((n) => { view({ waiting: n }); return els.unpairWhat.textContent; }) };
     els.unpair.onclick(); ask.shown = !els.unpairCard.hidden; ask.before = posted.slice();
     els.unpairNo.onclick(); ask.cancelled = [els.unpairCard.hidden, posted.length];
