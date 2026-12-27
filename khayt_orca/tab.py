@@ -10,7 +10,7 @@ shows only figures the Mac sent; the page formats them and never computes one.
 HTML = r"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-:root{color-scheme:light dark;--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#b26b00;
+:root{color-scheme:light dark;--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#9a5b00;
   /* The Mac's status tokens (Figma Qqxg4imtKVgC3TfNGcRGOk, page 20) */
   --live:#1bb55c;--live-w:#e3f6ea;--pend:#5e6c84;--pend-w:#edf0f4;--hold:#8a6fd1;--wash:#eef4fc}
 @media (prefers-color-scheme:dark){:root{--bg:#16191c;--card:#1f2327;--line:#2c3136;--t1:#eef1f3;--t2:#9aa3ab;--brand:#4b8fe0;--warn:#e0a040;
@@ -49,6 +49,8 @@ input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .stepper button{border:0;border-radius:0;padding:2px 10px;background:var(--bg)}
 .stepper span{min-width:34px;text-align:center;font-family:ui-monospace,Menlo,monospace;font-weight:500}
+/* An amount (page 20, M1): the riyal's symbol is as high as the digits; em where "cap" is unknown. */
+.amt{white-space:nowrap;unicode-bidi:isolate} .riyal{fill:currentColor;height:.72em;width:.644em;height:1cap;width:.895cap}
 .big{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums} .num{font-family:ui-monospace,Menlo,monospace}
 /* Arabic: a monospace font has no Arabic letters (they fall back unjoined); figures as drawn (186:338). */
 [dir=rtl] .num,[dir=rtl] .stepper span{font-family:inherit;font-variant-numeric:tabular-nums}
@@ -94,7 +96,7 @@ const WORDS = {
   en: {language: 'Language', auto: 'Auto', self: 'English', brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
     pairHow: 'In Khayt, open Connected apps, turn on Accept files from slicers and click Pair a slicer, then enter the address it shows.', pair: 'Pair',
     checkHow: 'Check that Khayt shows the same number, then approve there:', queue: 'Shop queue',
-    machines: 'Machines', sent: 'Sent from this computer', refresh: 'Refresh', unpair: 'Unpair',
+    machines: 'Machines', sent: 'Files from this computer', refresh: 'Refresh', unpair: 'Unpair',
     refreshing: 'Refreshing…', updated: (t) => 'updated ' + t, stale: (t) => "Couldn't reach Khayt · showing " + t,
     why: {'wrong-kind': 'not a G-code file', 'too-large': "too large for the shop's inbox", 'inbox-full': "the shop's inbox is full",
       'hash-mismatch': 'arrived damaged', 'gave-up': "Khayt didn't answer",
@@ -170,8 +172,8 @@ const WORDS = {
     machine: {active: 'Ready', service: 'Under service', retired: 'Retired'},
     // The price card (Figma page 20, 186:237 / 186:261 / 186:294).
     plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', marginL: 'Margin',
-    money: (n, cur) => cur + ' ' + n, each: (q, u) => q + ' × ' + u, about: (u) => 'about ' + u + ' each', rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
-    ofPrice: (p) => p + '% of price', onCost: (p) => p + '% on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
+    riyal: 'Saudi riyal', each: (q, u) => [q + ' × ', u], about: (u) => ['about ', u, ' each'], rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
+    ofPrice: (p) => p + ' of price', onCost: (p) => p + ' on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
     unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
     // Orca hands a plugin the G-code only when it is exported or sent (psGCodePostProcess), so
     // the price comes then, never at Slice (Figma page 20, P7 380:277 / 380:297).
@@ -181,7 +183,7 @@ const WORDS = {
   ar: {language: 'اللغة', auto: 'تلقائي', self: 'العربية', brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق ورشتك.', pairTitle: 'الإقران بورشتك',
     pairHow: 'في تطبيق خيط افتح «التطبيقات المتصلة» وفعّل «قبول الملفات من برامج التقطيع» واضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
     checkHow: 'تأكد أن خيط يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال الورشة',
-    machines: 'الآلات', sent: 'المُرسَل من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
+    machines: 'الآلات', sent: 'ملفات من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
     refreshing: 'جارٍ التحديث…', updated: (t) => 'حُدّث ' + t, stale: (t) => 'تعذّر الوصول إلى خيط · المعروض من ' + t,
     why: {'wrong-kind': 'ليس ملف G-code', 'too-large': 'أكبر مما يقبله صندوق الورشة', 'inbox-full': 'صندوق الورشة ممتلئ',
       'hash-mismatch': 'وصل تالفًا', 'gave-up': 'لم يردّ خيط',
@@ -219,7 +221,7 @@ const WORDS = {
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'لا يمكن الإقران مع OrcaSlicer على هذا العنوان. تأكّد من أنه العنوان الذي يعرضه خيط. إن كان كذلك، فحدّث خيط هناك ثم اضغط «إقران» مرة أخرى.',
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
-    cutOff: 'بانتظار الإرسال: انقطع الرفع، وستُعاد المحاولة',
+    cutOff: 'بانتظار الإرسال: انقطع الإرسال، وستُعاد المحاولة',
     remove: 'إزالة', removeTitle: (f) => 'إزالة ' + f + '؟', removeCut: 'ربما وصل هذا الملف إلى ورشتك. تحقّق من ذلك في خيط.',
     removeWaits: 'لن يُرسَل الملف. ', removeAgain: 'لن يُرسَل مرة أخرى. ',
     removing: 'سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط',
@@ -255,8 +257,8 @@ const WORDS = {
     machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
     plate: 'هذه الصينية', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
-    money: (n, cur) => n + ' ' + (cur === 'SAR' ? 'ر.س' : cur), each: (q, u) => q + ' × ' + u, about: (u) => 'نحو ' + u + ' للقطعة', rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
-    ofPrice: (p) => p + '% من السعر', onCost: (p) => p + '% فوق التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب الورشة', assumed: 'بعض المعدّلات مفترضة',
+    riyal: 'ريال سعودي', each: (q, u) => [q + ' × ', u], about: (u) => ['نحو ', u, ' للقطعة'], rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
+    ofPrice: (p) => p + ' من السعر', onCost: (p) => p + ' على التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب الورشة', assumed: 'بعض المعدّلات مفترضة',
     unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
     export: 'صدّر G-code هذه الصينية أو أرسله لترى سعرها.',
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه الصينية' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه الصينية',
@@ -307,19 +309,48 @@ function row(parent, cells, cls) {
   for (const cell of cells) {
     if (cell && cell.nodeType) { r.appendChild(cell); continue; }
     const [text, cls] = cell;
-    const s = document.createElement('div'); s.className = cls || ''; s.textContent = text == null ? '' : String(text); r.appendChild(s);
+    const s = document.createElement('div'); s.className = cls || ''; if (Array.isArray(text)) s.append(...text); else s.textContent = text == null ? '' : String(text);
+    r.appendChild(s);
   }
   parent.appendChild(r);
 }
 // Formatting only (the currency's places, grouped, Western digits); every figure is the shop's.
-// In Arabic each figure is isolated left to right (U+2066…U+2069), so "-6.10" keeps its
-// minus in front instead of the bidi algorithm moving it to the end. textContent only.
+// In Arabic each figure is isolated left to right (U+2066…U+2069), so "−4.8%" keeps its
+// minus in front instead of the bidi algorithm moving it to the end.
 const ltr = (s) => W === WORDS.ar ? '\u2066' + s + '\u2069' : s;
 // A currency's own places: the shop app's lib/currencies.js MINOR_DIGITS (tests hold them equal).
 const MINOR_DIGITS = {KWD: 3, BHD: 3, OMR: 3, TND: 3, IQD: 3, JOD: 3, JPY: 0, KRW: 0};
 const digitsOf = (cur) => Object.prototype.hasOwnProperty.call(MINOR_DIGITS, cur) ? MINOR_DIGITS[cur] : 2;
-const amount = (n, cur) => ltr(Number(n).toLocaleString('en-US', {minimumFractionDigits: digitsOf(cur), maximumFractionDigits: digitsOf(cur)}));
-const money = (n, cur) => W.money(amount(n, cur), cur);
+const places = (n, d) => Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+// [minus, figure]: the real minus sign, and none in front of a figure shown as zero.
+const signed = (n, d) => { const f = places(Math.abs(n), d); return [Number(n) < 0 && /[1-9]/.test(f) ? '\u2212' : '', f]; };
+const amount = (n, cur) => ltr(places(n, digitsOf(cur)));
+const pct = (n) => ltr(signed(n, 1).join('') + '%');
+// Signs written before the number; every other currency is its code, after it: the shop app's
+// lib/currencies.js CURRENCIES (tests hold them equal). The riyal is always its official symbol.
+const BEFORE = {USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', AUD: 'A$', CHF: 'CHF', TRY: '₺', INR: '₹', JPY: '¥', CNY: '¥', KRW: '₩', BRL: 'R$', MXN: '$', ZAR: 'R', NGN: '₦'};
+// The Saudi Central Bank's shape, exactly as in the shop app's lib/invoice-document.js: never redrawn or mirrored.
+const RIYAL = ['M699.62,1113.02h0c-20.06,44.48-33.32,92.75-38.4,143.37l424.51-90.24c20.06-44.47,33.31-92.75,38.4-143.37l-424.51,90.24Z',
+  'M1085.73,895.8c20.06-44.47,33.32-92.75,38.4-143.37l-330.68,70.33v-135.2l292.27-62.11c20.06-44.47,33.32-92.75,38.4-143.37l-330.68,70.27V66.13c-50.67,28.45-95.67,66.32-132.25,110.99v403.35l-132.25,28.11V0c-50.67,28.44-95.67,66.32-132.25,110.99v525.69l-295.91,62.88c-20.06,44.47-33.33,92.75-38.42,143.37l334.33-71.05v170.26l-358.3,76.14c-20.06,44.47-33.32,92.75-38.4,143.37l375.04-79.7c30.53-6.35,56.77-24.4,73.83-49.24l68.78-101.97v-.02c7.14-10.55,11.3-23.27,11.3-36.97v-149.98l132.25-28.11v270.4l424.53-90.28Z'];
+function riyal() {
+  const at = (el, o) => { for (const k of Object.keys(o)) el.setAttribute(k, o[k]); return el; };
+  const make = (name) => document.createElementNS('http://www.w3.org/2000/svg', name);
+  const svg = at(make('svg'), {'class': 'riyal', viewBox: '0 0 1124.14 1256.39', role: 'img', 'aria-label': W.riyal, focusable: 'false'});
+  for (const d of RIYAL) svg.appendChild(at(make('path'), {d}));
+  return svg;
+}
+// An amount, the same in English and Arabic (Figma page 20, M1 534:325…534:1169): one piece, left to
+// right, never broken over two lines. A loss: "−€ 8.60"; in riyals the symbol, the minus, the number.
+function money(n, cur) {
+  const [minus, figure] = signed(n, digitsOf(cur)), s = document.createElement('span');
+  s.className = 'amt'; s.dir = 'ltr';
+  if (cur === 'SAR') s.append(riyal(), '\u00a0' + minus + figure);
+  else if (Object.prototype.hasOwnProperty.call(BEFORE, cur)) s.append(minus + BEFORE[cur] + '\u00a0' + figure);
+  else s.append(minus + figure + '\u00a0' + cur);
+  return s;
+}
+// Pieces of one line (words, or lists of words and amounts) with " · " between them.
+const dots = (pieces) => pieces.flatMap((p, i) => (i ? [' · '] : []).concat(p));
 // "3 × unit" only when it adds up to the total as shown. Khayt #3224 says so (unitExact); an older
 // Khayt does not, so the shown figures are compared here too (a check, never a figure shown).
 const minor = (n, cur) => Math.round(Number(n) * Math.pow(10, digitsOf(cur)));
@@ -353,12 +384,17 @@ function drawPrice(v) {
     return row(body, [[typeof say === 'function' ? say(p.type) : (say || W.unpriced['bad-facts']), 'grow muted']]);
   }
   if (p.state !== 'on') return void ($('priceCard').hidden = true);
-  row(body, [[W.priceL, 'grow'], [money(p.total, p.currency), 'big']]);
-  const sub = [p.qty > 1 ? (!addsUp(p) ? W.about(money(p.unit, p.currency)) : W.each(p.qty, money(p.unit, p.currency))) : '', p.rounded ? (p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded) : ''].filter(Boolean).join(' · ');
-  if (sub) row(body, [[sub, 'grow muted']]);
-  if (p.cost) row(body, [[W.costL, 'grow'], [money(p.cost.total, p.currency), 'num']]);
-  if (p.margin) row(body, [[W.marginL, 'grow'], [(p.margin.amount != null ? money(p.margin.amount, p.currency) + ' · ' : '')
-    + (p.margin.pctOnCost != null ? W.onCost(ltr(Number(p.margin.pctOnCost).toFixed(1))) : W.ofPrice(ltr(Number(p.margin.pct).toFixed(1)))), 'num']]);
+  row(body, [[W.priceL, 'grow'], [[money(p.total, p.currency)], 'big']]);
+  const sub = [];
+  if (p.qty > 1) sub.push(addsUp(p) ? W.each(p.qty, money(p.unit, p.currency)) : W.about(money(p.unit, p.currency)));
+  if (p.rounded) sub.push(p.round ? W.roundedTo(amount(p.round.step, p.currency)) : W.rounded);
+  if (sub.length) row(body, [[dots(sub), 'grow muted']]);
+  if (p.cost) row(body, [[W.costL, 'grow'], [[money(p.cost.total, p.currency)], 'num']]);
+  if (p.margin) {
+    const share = p.margin.pctOnCost != null ? W.onCost(pct(p.margin.pctOnCost)) : W.ofPrice(pct(p.margin.pct));
+    const loss = p.margin.amount != null ? minor(p.margin.amount, p.currency) < 0 : Number(p.margin.pct) < 0;   // as shown: none at 0.00
+    row(body, [[W.marginL, 'grow'], [dots(p.margin.amount != null ? [[money(p.margin.amount, p.currency)], share] : [share]), 'num' + (loss ? ' warn' : '')]]);
+  }
   $('priceFoot').hidden = false;
   $('priceFoot').textContent = W.priced + (p.basis === 'measured' ? '' : ' · ' + W.assumed);
 }
