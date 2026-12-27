@@ -21,16 +21,20 @@ unpaired) is `failed` with the Mac's reason, for the tab to show. Nothing here
 ever asks the Mac to print.
 
 `tidy()` deletes the plugin's own copy of a file three days after Khayt confirmed it has
-it, and nothing else.
+it, and nothing else. `remove()` deletes a file Khayt has not confirmed, when the person
+asks for it. It runs on OrcaSlicer's main thread while the worker may be sending, so every
+change to an item is made under one lock, which is never held while the network is waited for.
 
 File names avoid "secret", "cert" and "conf": Orca's audit hook refuses them.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 from typing import Callable, List, Optional
@@ -43,6 +47,9 @@ MAX_HASH_RETRIES = 1
 GIVE_UP_AFTER = 7 * 24 * 3600
 KEEP_COPY = 3 * 24 * 3600   # the local copy, after Khayt confirmed it has the file
 KEEP_SENT = 50              # sent rows kept (the tab shows the last 20 items)
+# In an item's folder from before its upload until how that ended is saved: every OrcaSlicer window
+# sees it. One left behind by a crash means the same: Khayt may have the file.
+UPLOADING = "uploading"
 WAITING = ("new", "asking", "announced")
 HELD = ("connectors-off", "stranger", "permission")   # nobody here can help it: the 7 days stand still
 # Khayt remembers a file that left its inbox for a week, then forgets it.
@@ -52,10 +59,22 @@ KHAYT_REMEMBERS = 7 * 24 * 3600
 NEVER_AGAIN = ("wrong-kind", "too-large", "file-gone", "device-revoked", "device-unknown")
 
 
+def _locked(method):
+    @functools.wraps(method)
+    def under(self, *args, **kw):
+        with self._lock:
+            return method(self, *args, **kw)
+    return under
+
+
 class Outbox:
     def __init__(self, root: str, clock: Callable[[], float] = time.time):
         self.root = root
         self.clock = clock
+        self._lock = threading.RLock()
+        self.sending: Optional[str] = None      # the item whose step is under way
+        self._drop: set = set()                 # to be removed when that step ends, unless Khayt has it
+        self.stuck: set = set()                 # "Remove" pressed, but the copy could not be deleted: the row says so
         self._broken = {}                       # id → (times, not before): its step could not be finished
         os.makedirs(root, exist_ok=True)
 
@@ -108,6 +127,7 @@ class Outbox:
             raise
         return item
 
+    @_locked
     def mark(self, item_id: str, **fields) -> None:
         """Note something about an item (what the shop did with it), keeping the rest."""
         for item in self.items():
@@ -125,7 +145,7 @@ class Outbox:
             left = [n for n in os.listdir(folder) if n.startswith("item.json.") and n.endswith(".tmp")]
         except OSError:
             left = []
-        for name in (os.path.basename(file), *left, "item.json"):
+        for name in (os.path.basename(file), *left, UPLOADING, "item.json"):
             self._remove(os.path.join(folder, name))
         try:
             os.rmdir(folder)
@@ -139,6 +159,7 @@ class Outbox:
         except OSError:
             pass                                # gone, or in use (Windows): the next tidy takes it
 
+    @_locked
     def tidy(self) -> None:
         """Delete the copies this plugin made of files Khayt has confirmed it has, KEEP_COPY
         after it did, and the oldest of those rows. A file that is waiting or was not sent
@@ -152,6 +173,7 @@ class Outbox:
             if os.path.exists(path):
                 self._remove(path)
 
+    @_locked
     def hurry(self, reason: str) -> None:
         """What was waiting for `reason` is due now: the reason is gone."""
         for item in self.items():
@@ -160,6 +182,7 @@ class Outbox:
                 item["nextAt"], item["tries"] = 0, 0
                 self._save(item)
 
+    @_locked
     def hold(self, reason: str) -> bool:
         """Everything waiting waits for `reason` now (until `hurry`), its 7 days standing still."""
         changed = False
@@ -171,12 +194,56 @@ class Outbox:
                 changed = True
         return changed
 
+    # -- "Remove" ---------------------------------------------------------------
+
+    def removing(self, item: dict) -> bool:
+        """Removed by the person while it is being sent: it goes when that ends, unless Khayt has it."""
+        return item["id"] in self._drop
+
+    def size(self, item: dict) -> Optional[int]:
+        """The bytes this item's copy takes here, or None when it is gone."""
+        try:
+            return os.path.getsize(self._copy(item))
+        except OSError:
+            return None
+
+    def _copy(self, item: dict) -> str:
+        return os.path.join(self._dir(item["id"]), os.path.basename(item["file"]))
+
+    def may_have_arrived(self, item: dict) -> bool:
+        """Khayt may have this file, though it is not known to: an upload was cut off, or one is
+        under way, in this window or another one."""
+        return item["state"] != "done" and ("lostAt" in item or item.get("reason") == "maybe-there"
+                                            or os.path.exists(os.path.join(self._dir(item["id"]), UPLOADING)))
+
+    @_locked
+    def remove(self, item_id: str) -> bool:
+        """The person took a file off the list: its copy and its row go. Never one Khayt has,
+        and one being sent this moment only when that ends without Khayt having it."""
+        for item in self.items():
+            if item["id"] == item_id and item["state"] != "done":
+                if self.sending == item_id:
+                    self._drop.add(item_id)
+                    return False
+                return self._delete(item)
+        return False
+
+    def _delete(self, item: dict) -> bool:
+        self._remove(self._copy(item))
+        if os.path.exists(self._copy(item)):
+            self.stuck.add(item["id"])
+            return False                        # in use (Windows): keep the row, or nobody knows of the copy
+        self.stuck.discard(item["id"])
+        self.forget(item["id"], item["file"])
+        return True
+
     # -- "Send again" -----------------------------------------------------------
 
     def can_send_again(self, item: dict) -> bool:
         return (item["state"] == "failed" and item.get("reason") not in NEVER_AGAIN
                 and os.path.exists(os.path.join(self._dir(item["id"]), os.path.basename(item["file"]))))
 
+    @_locked
     def again(self, item_id: str) -> bool:
         """The person asked to send a failed file again. If Khayt gave it an id, Khayt is asked
         about that id first (`asking`): it may have the file already, its answer lost."""
@@ -251,9 +318,11 @@ class Outbox:
         the item stays as it was and the round is over.
         A step that ends in something unforeseen, or cannot be saved (a full disk), raises; that
         item then waits as well (in memory), so it is not repeated at once or in the others' way."""
-        item = self.due(mine)
-        if item is None:
-            return None
+        with self._lock:
+            item = self.due(mine)
+            if item is None:
+                return None
+            self.sending = item["id"]
         try:
             self._step(item, shop, prove, heard)
         except NotPaired:
@@ -262,11 +331,19 @@ class Outbox:
             times = self._broken.get(item["id"], (0, 0))[0]
             self._broken[item["id"]] = (times + 1, self.clock() + BACKOFF[min(times, len(BACKOFF) - 1)])
             raise
+        finally:
+            with self._lock:
+                self.sending = None
+                if item["id"] in self._drop:
+                    self._drop.discard(item["id"])
+                    if item["state"] != "done":
+                        self._delete(item)
         self._broken.pop(item["id"], None)
         return item
 
     def _step(self, item: dict, shop, prove, heard) -> None:
         path = os.path.join(self._dir(item["id"]), item["file"])
+        mark = None
         try:
             prove()
             if item["state"] == "new":
@@ -282,6 +359,12 @@ class Outbox:
                 self._ask(item, shop)
                 self._held(item, False)
             else:
+                mark = os.path.join(self._dir(item["id"]), UPLOADING)
+                try:
+                    with open(mark, "w", encoding="utf-8"):
+                        pass
+                except OSError:
+                    pass                        # only a warning would be missing; the upload says the rest
                 shop.upload(item["sliceId"], path, item["capture"]["file"]["sha256"])
                 item["state"] = "done"
                 item["reason"] = None
@@ -321,7 +404,11 @@ class Outbox:
                 item["state"] = "failed"
         if item["state"] == "done":
             item["doneAt"] = self.clock()
-        self._save(item)
+        with self._lock:
+            if os.path.isdir(self._dir(item["id"])):    # else removed meanwhile, in another OrcaSlicer window
+                self._save(item)
+                if mark:
+                    self._remove(mark)
 
     def drain(self, shop, limit: int = 20, **checks) -> List[dict]:
         """Steps until nothing is due (or `limit` steps): what the worker thread runs."""

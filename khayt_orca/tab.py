@@ -26,7 +26,12 @@ select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px 
 .row{display:flex;gap:10px;padding:8px 14px;border-top:1px solid var(--line)} .row:first-of-type{border-top:0}
 .row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 0.2.4 (page 20, S1–S2, 474:277…474:546): the notice, "Send again", "Change address" */
-.card h2.warn{color:var(--warn)} .two{flex:1;min-width:0} .two .mono{overflow-wrap:anywhere} .row.mid{align-items:center}
+.card h2.warn{color:var(--warn)} .two{flex:1;min-width:0} .row .wrap{white-space:normal} .two .mono{overflow-wrap:anywhere} .row.mid{align-items:center}
+/* 0.2.5 (page 20, R1–R3, 481:325…481:597): "Remove", its question, the last row. The size stands beside
+   the reason after a "·", or alone on the next line: there the dot falls outside the box and is cut off. */
+.fit{overflow:hidden} .fit>div{display:flex;flex-wrap:wrap;margin-inline-start:-1em} .fit span{position:relative;padding-inline-start:1em;min-width:0}
+.fit span+span::before{content:"·";position:absolute;inset-inline-start:0;width:1em;text-align:center}
+.ask{display:block} .ask b{overflow-wrap:anywhere} .ask div{margin-top:6px} .ask .btns{display:flex;gap:10px;margin-top:8px}
 #moveRow input{flex:1;min-width:0;width:auto} #actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px} #version{margin-inline-start:auto;font-size:12px}
 .muted{color:var(--t2)} .warn{color:var(--warn)} .mono{font-family:ui-monospace,Menlo,monospace}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap;color:var(--brand);background:var(--wash)}
@@ -128,6 +133,16 @@ const WORDS = {
     'pair_connectors-off': 'Khayt is not taking files from slicers right now. On the computer, turn on Accept files from slicers in Connected apps, then click Pair again.',
     'pair_http-404': 'This Khayt cannot pair with OrcaSlicer. Update Khayt on the computer, then click Pair again.',
     held: 'Waiting: Khayt is not taking files from slicers', again: 'Send again',
+    cutOff: 'Waiting: the upload was cut off, trying again',
+    remove: 'Remove', removeTitle: (f) => 'Remove ' + f + '?', removeCut: 'Your shop may already have this file. Check in Khayt.',
+    removeWaits: "It won't be sent. ", removeAgain: "It won't be sent again. ",
+    removing: 'Will be removed once sending ends, unless Khayt has it by then',
+    stuck: "Not removed: the copy kept here couldn't be deleted, so the file may still be sent. Try again in a moment",
+    stuckFailed: "Not removed: the copy kept here couldn't be deleted, so the file stays in the list. Try again in a moment",
+    removeWhat: (size) => 'This deletes only the copy kept here for sending (' + size + "). Files in your own folders are not touched. If you never exported it, you'd have to slice it again.",
+    removeGone: "The copy kept here is already gone, so this only takes the row off the list. If you never exported it, you'd have to slice it again.",
+    units: ['KB', 'MB', 'GB'], showAll: 'Show all', showFewer: 'Show fewer',
+    files: (n) => n === 1 ? 'One file' : n + ' files', copies: (n, size) => (n === 1 ? 'its copy here takes ' : 'their copies here take ') + size,
     // Figma page 20, S4: Unpair asks first while files wait.
     unpairTitle: 'Unpair from this shop?', keep: 'Cancel',
     unpairWhat: (n) => n === 1 ? "One file is still waiting and won't be sent." : n + " files are still waiting and won't be sent.",
@@ -202,6 +217,17 @@ const WORDS = {
     'pair_connectors-off': 'خيط لا يستقبل ملفات برامج التقطيع الآن. على الحاسوب فعّل «قبول الملفات من برامج التقطيع» في «التطبيقات المتصلة»، ثم اضغط «إقران» مرة أخرى.',
     'pair_http-404': 'نسخة خيط هذه لا تقترن بـ OrcaSlicer. حدّث خيط على الحاسوب ثم اضغط «إقران» مرة أخرى.',
     held: 'بانتظار الإرسال: خيط لا يستقبل ملفات برامج التقطيع الآن', again: 'أرسل مرة أخرى',
+    cutOff: 'بانتظار الإرسال: انقطع الرفع، وستُعاد المحاولة',
+    remove: 'إزالة', removeTitle: (f) => 'إزالة ' + f + '؟', removeCut: 'ربما وصل هذا الملف إلى ورشتك. تحقّق من ذلك في خيط.',
+    removeWaits: 'لن يُرسَل الملف. ', removeAgain: 'لن يُرسَل مرة أخرى. ',
+    removing: 'سيُزال عند انتهاء الإرسال، ما لم يكن قد وصل إلى خيط',
+    stuck: 'لم يُزَل الملف: تعذّر حذف النسخة المحفوظة هنا، لذلك قد يُرسَل. حاول مرة أخرى بعد قليل',
+    stuckFailed: 'لم يُزَل الملف: تعذّر حذف النسخة المحفوظة هنا، لذلك يبقى في القائمة. حاول مرة أخرى بعد قليل',
+    removeWhat: (size) => 'يحذف هذا النسخة المحفوظة هنا للإرسال فقط (' + size + '). لا تتأثر الملفات في مجلداتك. إن لم تصدِّره من قبل، فستحتاج إلى تقطيعه من جديد.',
+    removeGone: 'لم تعد النسخة المحفوظة هنا موجودة، لذلك يُزال السطر من القائمة فقط. إن لم تصدِّره من قبل، فستحتاج إلى تقطيعه من جديد.',
+    units: ['كيلوبايت', 'ميغابايت', 'غيغابايت'], showAll: 'عرض الكل', showFewer: 'عرض أقل',
+    files: (n) => n === 1 ? 'ملف واحد' : n === 2 ? 'ملفان' : n + (n % 100 >= 3 && n % 100 <= 10 ? ' ملفات' : n % 100 >= 11 ? ' ملفًا' : ' ملف'),
+    copies: (n, size) => (n === 1 ? 'تشغل نسخته هنا ' : n === 2 ? 'تشغل نسختاهما هنا ' : 'تشغل نسخها هنا ') + size,
     unpairTitle: 'إلغاء الإقران بهذه الورشة؟', keep: 'رجوع',   // «إلغاء» beside «إلغاء الإقران» would read as the same
     unpairWhat: (n) => n === 1 ? 'ما زال ملف واحد بانتظار الإرسال، ولن يُرسَل.' : n === 2 ? 'ما زال ملفان بانتظار الإرسال، ولن يُرسَلا.'
       : 'ما زال ' + n + (n <= 10 ? ' ملفات' : ' ملفًا') + ' بانتظار الإرسال، ولن تُرسَل.',
@@ -342,6 +368,76 @@ function step(by) {
   qtyTimer = setTimeout(() => { qtyTimer = null; orca.postMessage({type: 'qty', qty}); }, 600);
 }
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);   // a reason may be anyone's word
+// Decimal, as Finder and Explorer's drives count: 18 MB, 1.2 GB, never "0 KB".
+function bytes(n) {
+  const [value, unit] = n < 999500 ? [Math.max(1, Math.round(n / 1e3)), 0] : n < 999.5e6 ? [Math.round(n / 1e6), 1] : [(n / 1e9).toFixed(1), 2];
+  return ltr(String(value)) + '\u00a0' + W.units[unit];   // never broken over two lines
+}
+let asking = null;   // the row whose "Remove" asks now: one at a time
+function drawSent(v, focus) {
+  // Drawn anew each time, so the button the person is on keeps the focus.
+  const on = document.activeElement; focus = focus || (on && on.dataset && on.dataset.f); let there = false;
+  const buttons = {};
+  const button = (key, text, cls, press) => {
+    const b = document.createElement('button'); b.textContent = text; b.className = cls; b.dataset.f = key; b.onclick = press;
+    buttons[key] = b; return b;
+  };
+  const div = (text, cls) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; return d; };
+  $('sent').replaceChildren();
+  for (const s of v.sent.slice().reverse()) {
+    const quiet = [null, undefined, 'offline', 'busy', 'rate', 'not-paired'];   // plain "waiting" says enough
+    const held = s.state === 'failed' || s.state === 'done' ? null   // sent once the reason is gone
+      : s.reason === 'connectors-off' ? W.held : s.reason === 'stranger' ? W.heldStranger
+      : quiet.includes(s.reason) ? (s.cut && !s.sending ? W.cutOff : null)
+      : W.waitWhy(s.reason === 'inbox-full' ? W.why[s.reason]
+        : ['too-large', 'wrong-kind'].includes(s.reason) ? W.whyWait['unsigned-answer']   // had the shop said it, the file would not wait
+        : own(W.whyWait, s.reason) ? W.whyWait[s.reason] : W.whyWait.other);
+    const said = held ? held : s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
+      : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
+    const failed = s.state === 'failed';
+    const why = failed ? (own(W.why, s.reason) ? W.why[s.reason] : W.why.other) : '';
+    const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
+    const cls = failed ? 'warn' : 'muted';
+    if (s.remove && asking === s.id) {
+      there = true;
+      const q = document.createElement('div'); q.className = 'row ask';
+      const title = document.createElement('b'); title.textContent = W.removeTitle(ltr(s.file)); q.appendChild(title);
+      if (s.maybe) q.appendChild(div(W.removeCut, 'warn'));
+      const first = failed ? '' : s.maybe ? W.removeAgain : W.removeWaits;
+      q.appendChild(div(first + (s.size == null ? W.removeGone : W.removeWhat(bytes(s.size))), 'muted'));
+      const back = () => { asking = null; drawSent(v, 'remove:' + s.id); };
+      const btns = div('', 'btns');
+      btns.appendChild(button('yes:' + s.id, W.remove, 'muted', () => { asking = null; orca.postMessage({type: 'remove', id: s.id, warned: !!s.maybe}); }));
+      btns.appendChild(button('no:' + s.id, W.keep, '', back));
+      q.appendChild(btns); q.onkeydown = (e) => { if (e.key === 'Escape') back(); };
+      $('sent').appendChild(q); continue;
+    }
+    if (!s.again && !held && !s.remove) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
+    // Two lines: the file over why it waits and what its copy takes, and the buttons.
+    const two = div('', 'two'); two.appendChild(div(s.file, 'mono'));
+    if (s.size == null) two.appendChild(div(line, cls));
+    else {
+      const fit = div('', cls + ' fit'), inner = div('', '');
+      for (const text of [line, bytes(s.size)]) { const t = document.createElement('span'); t.textContent = text; inner.appendChild(t); }
+      fit.appendChild(inner); two.appendChild(fit);
+    }
+    // What became of a "Remove": waiting for the try under way to end, or the copy could not be deleted.
+    if (s.removing || s.stuck) two.appendChild(div(s.removing ? W.removing : failed ? W.stuckFailed : W.stuck, s.removing ? 'muted' : 'warn'));
+    const cells = [two];
+    if (s.again) { const b = button('again:' + s.id, W.again, '', () => { b.disabled = true; orca.postMessage({type: 'again', id: s.id}); }); cells.push(b); }
+    // None while the file is being sent: that may end with Khayt having it.
+    if (s.remove && !s.sending) cells.push(button('remove:' + s.id, W.remove, '', () => { asking = s.id; drawSent(v, 'no:' + s.id); }));
+    row($('sent'), cells, 'mid');
+  }
+  if (!there) asking = null;                             // Khayt has it, or the row is gone
+  const all = v.listed;
+  if (all && all.files) {
+    const cells = [[W.files(all.files) + (all.bytes ? ' · ' + W.copies(all.files, bytes(all.bytes)) : ''), 'grow muted wrap']];
+    if (all.more) cells.push(button('all', all.all ? W.showFewer : W.showAll, '', () => orca.postMessage({type: 'all', on: !all.all})));
+    row($('sent'), cells, 'mid');
+  }
+  if (focus && buttons[focus]) buttons[focus].focus();
+}
 function draw(v) {
   lastView = v;
   // The plugin's saved choice, unless the person just chose another one that it has not saved yet.
@@ -376,7 +472,7 @@ function draw(v) {
   const waiting = !v.jobs.length && v.inboxWaiting > 0;
   // And an empty inbox says nothing at all ("· 0 in the inbox" was noise).
   $('inbox').textContent = v.inboxWaiting > 0 && !waiting ? W.inInbox(v.inboxWaiting) : '';
-  $('jobs').replaceChildren(); $('machines').replaceChildren(); $('sent').replaceChildren();
+  $('jobs').replaceChildren(); $('machines').replaceChildren();
   for (const j of v.jobs) {
     const chip = document.createElement('span'); chip.className = 'chip ' + (W.stage[j.stage] ? j.stage : '');
     chip.textContent = W.stage[j.stage] || j.stage;
@@ -385,37 +481,14 @@ function draw(v) {
   if (!v.jobs.length) row($('jobs'), [[waiting ? W.waiting(v.inboxWaiting) : W.noJobs, 'muted grow']]);
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
   for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
-  for (const s of v.sent.slice().reverse()) {
-    const quiet = [null, undefined, 'offline', 'busy', 'rate', 'not-paired'];   // plain "waiting" says enough
-    const held = s.state === 'failed' || s.state === 'done' ? null   // sent once the reason is gone
-      : s.reason === 'connectors-off' ? W.held : s.reason === 'stranger' ? W.heldStranger
-      : quiet.includes(s.reason) ? null
-      : W.waitWhy(s.reason === 'inbox-full' ? W.why[s.reason]
-        : ['too-large', 'wrong-kind'].includes(s.reason) ? W.whyWait['unsigned-answer']   // had the shop said it, the file would not wait
-        : own(W.whyWait, s.reason) ? W.whyWait[s.reason] : W.whyWait.other);
-    const said = held ? held : s.sameAs && s.state !== 'failed' ? W.sameAs(s.sameAs)
-      : s.state === 'done' ? (W[s.shop] || W.done) : (W[s.state] || s.state);
-    const failed = s.state === 'failed';
-    const why = failed ? (own(W.why, s.reason) ? W.why[s.reason] : W.why.other) : '';
-    const line = failed && s.reason === 'earlier-pairing' ? W['earlier-pairing-unsent'] : failed ? said + ' · ' + why : said;
-    const cls = failed ? 'warn' : 'muted';
-    if (!s.again && !held && !['disk-full', 'not-kept'].includes(s.reason)) { row($('sent'), [[s.file, 'grow mono'], [line, cls]]); continue; }
-    // Two lines: the file over why it waits, and "Send again" where that can help.
-    const two = document.createElement('div'); two.className = 'two';
-    for (const [text, c] of [[s.file, 'mono'], [line, cls]]) {
-      const d = document.createElement('div'); d.className = c; d.textContent = text; two.appendChild(d);
-    }
-    if (!s.again) { row($('sent'), [two]); continue; }
-    const b = document.createElement('button'); b.textContent = W.again;
-    b.onclick = () => { b.disabled = true; orca.postMessage({type: 'again', id: s.id}); };
-    row($('sent'), [two, b], 'mid');
-  }
+  drawSent(v);
 }
 orca.onMessage((m) => {
   if (m.type === 'view') draw(m.view);
   if (m.type === 'check') { $('checkRow').hidden = false; $('check').textContent = m.check; }
   if (m.type === 'paired' || m.type === 'pair-failed') { $('checkRow').hidden = true; $('pairBtn').disabled = false; }
   if (m.type === 'moved') openMove(false);
+  if (m.type === 'remove-asks') { asking = m.id; if (lastView) drawSent(lastView, 'no:' + m.id); }   // Khayt may have it by now: said
   if (m.type === 'move-failed') { saving = false; moveWhy = m.reason; sayMove(); }
   if (m.type === 'pair-failed') { $('problem').hidden = false; $('problem').textContent = own(W, 'pair_' + m.reason) ? W['pair_' + m.reason] : W.pair_other; }
 });

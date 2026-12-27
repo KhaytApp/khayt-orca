@@ -63,6 +63,9 @@ def files_wait(root: str) -> bool:
     return any(i["state"] in WAITING for i in Outbox(os.path.join(root, "outbox")).items())
 
 
+SHOWN = 20              # rows in the tab before "Show all"
+
+
 class Controller:
     def __init__(self, root: str, *, version: str = compat.VERSION, slicer_version: str = "",
                  shop_factory: Callable[[str, "pairing.Paired"], object] = transport.Shop,
@@ -107,6 +110,7 @@ class Controller:
         self._stranger_for: Optional[pairing.Paired] = None
         self._stranger_at = 0.0
         self._recovered = False                 # the shop is back at its address: send what waited
+        self.show_all = False                   # the tab's list: every file, or the last SHOWN
         self._again: set = set()                # "Send again" pressed; the worker does it
         # The process preset in use has no Khayt step (True), has it (False), or could not be
         # read (None: say nothing). plugin.py reads it from Orca, on Orca's main thread.
@@ -450,6 +454,21 @@ class Controller:
             self._wake.set()
         self._changed()
 
+    def remove(self, item_id, warned: bool = True) -> bool:
+        """The row's "Remove", confirmed. False, and nothing done, when Khayt may have the file by
+        now and the question did not say so (`warned`): then it asks again, with that said. At once, not queued for the worker: OrcaSlicer may be
+        closed before the worker gets to it, and the file would be sent after all."""
+        if isinstance(item_id, str):
+            if not warned and any(i["id"] == item_id and self.outbox.may_have_arrived(i) for i in self.outbox.items()):
+                self._changed()
+                return False
+            with self._lock:
+                self._again.discard(item_id)
+                self._not_kept = [n for n in self._not_kept if "lost:" + n["file"] != item_id]
+            self.outbox.remove(item_id)
+        self._changed()
+        return True
+
     def _take_again(self) -> None:
         with self._lock:
             asked = sorted(self._again)
@@ -492,7 +511,7 @@ class Controller:
         if self._hold_earlier(asked):
             self._changed()
         try:
-            moved = self.outbox.drain(self._shop_of(asked), prove=lambda: self._prove(asked),
+            moved = self.outbox.drain(self._shop_of(asked), prove=lambda: (self._changed(), self._prove(asked)),   # the row: being sent
                                       heard=lambda e: self._heard(asked, e),
                                       mine=lambda i: i.get("pairing") == asked.device_id and not self._stop.is_set())
         except OSError:
@@ -778,7 +797,6 @@ class Controller:
         machines = [{k: m.get(k) for k in ("name", "state")} for m in q.get("machines", []) if isinstance(m, dict)]
         items = self.outbox.items()
         waiting = sum(i["state"] in WAITING for i in items) if self.paired else 0
-        items = items[-20:]
         if not self.paired:
             # Unpaired: what was exported for that shop will not go to the next one.
             items = [dict(i, state="failed", reason="earlier-pairing") if i["state"] in WAITING and i.get("pairing")
@@ -789,6 +807,11 @@ class Controller:
                  for i in items]
         sent = [{"id": i["id"], "file": i["file"], "state": i["state"], "reason": i.get("reason"),
                  "again": self._can_send_again(i),
+                 # "Remove": never beside a file Khayt has. `cut`: an upload was cut off. `maybe`: Khayt may have it.
+                 "remove": i["state"] != "done", "sending": i["id"] == self.outbox.sending,
+                 "cut": i["state"] != "done" and ("lostAt" in i or i.get("reason") == "maybe-there"),
+                 "maybe": self.outbox.may_have_arrived(i), "size": self.outbox.size(i),
+                 "removing": self.outbox.removing(i), "stuck": i["state"] != "done" and i["id"] in self.outbox.stuck,
                  "shop": "earlier-pairing" if i["state"] == "done" and self._earlier(i) else i.get("macState")}
                 for i in items]
         for row in sent:
@@ -799,13 +822,19 @@ class Controller:
             lost = list(self._not_kept)
         for n in reversed(lost):                # in its place by time, among the rows of the outbox
             sent.insert(sum(i["queuedAt"] <= n["at"] for i in items),
-                        {"id": "", "file": n["file"], "state": "failed", "reason": n["why"], "again": False, "shop": None})
+                        {"id": "lost:" + n["file"], "file": n["file"], "state": "failed", "reason": n["why"], "again": False,
+                         "remove": True, "sending": False, "cut": False, "maybe": False, "size": None,
+                         "removing": False, "stuck": False, "shop": None})
+        listed = {"files": len(sent), "bytes": sum(r["size"] or 0 for r in sent),
+                  "all": self.show_all, "more": len(sent) > SHOWN}
+        if not self.show_all:
+            sent = sent[-SHOWN:]
         return {
             "paired": bool(self.paired),
             "shop": (q.get("shop") or {}).get("name") if isinstance(q.get("shop"), dict) else None,
             "jobs": jobs, "more": q.get("more"), "machines": machines,
             "inboxWaiting": (q.get("inbox") or {}).get("waiting") if isinstance(q.get("inbox"), dict) else None,
-            "sent": sent, "waiting": waiting,   # Unpair asks first while files wait
+            "sent": sent, "listed": listed, "waiting": waiting,   # Unpair asks first while files wait
             "problem": "permission" if self.blocked else "stranger" if self.stranger else self.problem,
             # host:port as the person typed it, to start "Change address" from.
             "address": self.paired.base.split("://", 1)[-1] if self.paired else None,
