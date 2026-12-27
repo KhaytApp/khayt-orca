@@ -65,7 +65,8 @@ function run(lang, saved) {
     unknown: card({ ...on, currency: 'SEK', qty: 1, unit: 1240, total: 1240, rounded: false }),
     lossCls: Object.fromEntries([['profit', 5], ['loss', -5], ['zero', -0.001], ['noAmount', undefined]].map(([k, amount]) => {
       card({ ...on, currency: 'EUR', qty: 1, unit: 20, total: 20, rounded: false, margin: { pct: k === 'profit' ? 25 : -25, amount } });
-      return [k, els.priceBody.children[els.priceBody.children.length - 1].children[1].className]; })),
+      const r = els.priceBody.children[els.priceBody.children.length - 1], below = r.children[0].children[1];
+      return [k, [r.children[1].className, below ? below.className + ': ' + below.textContent : null]]; })),
     piece: (() => { card(on); const a = els.priceBody.children[0].children[1].children[0], g = a.children[0];
       return { cls: a.className, dir: a.dir, svg: g.attrs, paths: g.children.map((c) => c.attrs.d) }; })(),
     asking: card({ state: 'asking', qty: 4 }),
@@ -73,6 +74,11 @@ function run(lang, saved) {
     noMaterial: card({ state: 'unpriced', reason: 'no-material', qty: 3, type: 'PETG' }),
     noCurrency: card({ state: 'unpriced', reason: 'no-currency', qty: 3 }),
   };
+  // Page 20, M3: what each machine row says.
+  const job = (stage, machine) => ({ number: 'J-1', stage, machine, file: null });
+  handler({ type: 'view', view: { ...base, jobs: [job('printing', 'U1-01'), job('pending', 'U1-02'), job('printing', 'X1C'), job('printing', 'Twin'), job('printing', null)],
+    machines: [['U1-01', 'active'], ['U1-02', 'active'], ['X1C', 'service'], ['Old', 'retired'], ['Twin', 'active'], ['Twin', 'active'], [null, 'active'], ['New', 'later-state']].map(([name, state]) => ({ name, state })) } });
+  price.machines = text(els.machines);
   // An empty production queue with files still in the inbox (the Dec 10 real run).
   handler({ type: 'view', view: { ...base, inboxWaiting: 1 } });
   const emptyQueue = { inbox: els.inbox.textContent, jobs: text(els.jobs) };

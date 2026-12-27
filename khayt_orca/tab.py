@@ -169,11 +169,11 @@ const WORDS = {
     'earlier-pairing': 'Sent under an earlier pairing',
     // The Mac's own words (Khayt queue.* and mac.life_badge_*): tests/test_app.py holds them equal.
     stage: {pending: 'Pending', printing: 'Printing', post: 'Post-Processing', qc: 'QC', on_hold: 'On Hold'},
-    machine: {active: 'Ready', service: 'Under service', retired: 'Retired'},
+    machine: {service: 'Under service', retired: 'Retired'},
     // The price card (Figma page 20, 186:237 / 186:261 / 186:294).
-    plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', marginL: 'Margin',
+    plate: 'This plate', qtyLabel: 'Qty', priceL: 'Price', costL: 'Cost', markupL: 'Markup', marginL: 'Margin', belowCost: 'Below cost',
     riyal: 'Saudi riyal', each: (q, u) => [q + ' × ', u], about: (u) => ['about ', u, ' each'], rounded: 'rounded', roundedTo: (s) => 'rounded to ' + s,
-    ofPrice: (p) => p + ' of price', onCost: (p) => p + ' on cost', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
+    ofPrice: (p) => p + ' of price', pricing: 'Pricing…', priced: "Priced by Khayt on the shop's computer", assumed: 'some rates assumed',
     unreachable: "Couldn't reach Khayt · no price shown", retry: 'Retry',
     // Orca hands a plugin the G-code only when it is exported or sent (psGCodePostProcess), so
     // the price comes then, never at Slice (Figma page 20, P7 380:277 / 380:297).
@@ -254,11 +254,11 @@ const WORDS = {
     'in-inbox': 'في صندوق خيط', 'left-inbox': 'أخذته الورشة', expired: 'لم يعد في الصندوق', gone: 'لم يعد في الصندوق',
     'earlier-pairing': 'أُرسل في إقران سابق',
     stage: {pending: 'بانتظار', printing: 'قيد الطباعة', post: 'ما بعد الطباعة', qc: 'مراقبة الجودة', on_hold: 'متوقف مؤقتاً'},
-    machine: {active: 'جاهزة', service: 'تحت الصيانة', retired: 'خارج الخدمة'},
+    machine: {service: 'تحت الصيانة', retired: 'خارج الخدمة'},
     // The price card (Figma page 20, 186:314 / 186:338 / 186:371). Western digits, as the Mac's.
-    plate: 'هذه الصينية', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', marginL: 'الهامش',
+    plate: 'هذه الصينية', qtyLabel: 'الكمية', priceL: 'السعر', costL: 'التكلفة', markupL: 'الإضافة على التكلفة', marginL: 'الهامش', belowCost: 'أقل من التكلفة',
     riyal: 'ريال سعودي', each: (q, u) => [q + ' × ', u], about: (u) => ['نحو ', u, ' للقطعة'], rounded: 'مقرَّب', roundedTo: (s) => 'مقرَّب إلى ' + s,
-    ofPrice: (p) => p + ' من السعر', onCost: (p) => p + ' على التكلفة', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب الورشة', assumed: 'بعض المعدّلات مفترضة',
+    ofPrice: (p) => p + ' من السعر', pricing: 'جارٍ التسعير…', priced: 'سعّره خيط على حاسوب الورشة', assumed: 'بعض المعدّلات مفترضة',
     unreachable: 'تعذّر الوصول إلى خيط · لا يُعرض سعر', retry: 'إعادة المحاولة',
     export: 'صدّر G-code هذه الصينية أو أرسله لترى سعرها.',
     unpriced: {'no-material': (t) => t ? 'أضف بكرة ' + t + ' في خيط لتسعير هذه الصينية' : 'أضف بكرة من هذه الخامة في خيط لتسعير هذه الصينية',
@@ -391,9 +391,12 @@ function drawPrice(v) {
   if (sub.length) row(body, [[dots(sub), 'grow muted']]);
   if (p.cost) row(body, [[W.costL, 'grow'], [[money(p.cost.total, p.currency)], 'num']]);
   if (p.margin) {
-    const share = p.margin.pctOnCost != null ? W.onCost(pct(p.margin.pctOnCost)) : W.ofPrice(pct(p.margin.pct));
+    // Page 20, M2: a share of the cost is a markup, the Khayt apps' word; a share of the price is a margin.
+    const markup = p.margin.pctOnCost != null, share = markup ? pct(p.margin.pctOnCost) : W.ofPrice(pct(p.margin.pct));
     const loss = p.margin.amount != null ? minor(p.margin.amount, p.currency) < 0 : Number(p.margin.pct) < 0;   // as shown: none at 0.00
-    row(body, [[W.marginL, 'grow'], [dots(p.margin.amount != null ? [[money(p.margin.amount, p.currency)], share] : [share]), 'num' + (loss ? ' warn' : '')]]);
+    const label = [markup ? W.markupL : W.marginL];
+    if (loss) { const below = document.createElement('div'); below.className = 'warn'; below.textContent = W.belowCost; label.push(below); }
+    row(body, [[label, 'grow'], [dots(p.margin.amount != null ? [[money(p.margin.amount, p.currency)], share] : [share]), 'num' + (loss ? ' warn' : '')]], loss ? 'mid' : '');
   }
   $('priceFoot').hidden = false;
   $('priceFoot').textContent = W.priced + (p.basis === 'measured' ? '' : ' · ' + W.assumed);
@@ -445,7 +448,7 @@ function drawSent(v, focus) {
       q.appendChild(div(first + (s.size == null ? W.removeGone : W.removeWhat(bytes(s.size))), 'muted'));
       const back = () => { asking = null; drawSent(v, 'remove:' + s.id); };
       const btns = div('', 'btns');
-      btns.appendChild(button('yes:' + s.id, W.remove, 'muted', () => { asking = null; orca.postMessage({type: 'remove', id: s.id, warned: !!s.maybe}); }));
+      btns.appendChild(button('yes:' + s.id, W.remove, '', () => { asking = null; orca.postMessage({type: 'remove', id: s.id, warned: !!s.maybe}); }));
       btns.appendChild(button('no:' + s.id, W.keep, '', back));
       q.appendChild(btns); q.onkeydown = (e) => { if (e.key === 'Escape') back(); };
       $('sent').appendChild(q); continue;
@@ -518,7 +521,14 @@ function draw(v) {
   }
   if (!v.jobs.length) row($('jobs'), [[waiting ? W.waiting(v.inboxWaiting) : W.noJobs, 'muted grow']]);
   if (v.more) row($('jobs'), [[W.more(v.more), 'muted grow']]);
-  for (const m of v.machines) row($('machines'), [[m.name, 'grow'], [W.machine[m.state] || m.state, m.state === 'service' ? 'warn' : 'muted']]);
+  // Page 20, M3: "active" only means not under service or retired, so it is no word. "Printing" when the queue
+  // above says so; jobs name their machine, so two machines of one name can't be told apart: no word either.
+  const alone = (name) => v.machines.filter((m) => m.name === name).length === 1;
+  const prints = (m) => !!m.name && alone(m.name) && v.jobs.some((j) => j.stage === 'printing' && j.machine === m.name);
+  for (const m of v.machines) {
+    const word = m.state === 'active' ? (prints(m) ? W.stage.printing : '') : own(W.machine, m.state) ? W.machine[m.state] : m.state;
+    row($('machines'), [[m.name, 'grow'], ...(word ? [[word, m.state === 'service' ? 'warn' : 'muted']] : [])]);
+  }
   drawSent(v);
 }
 orca.onMessage((m) => {

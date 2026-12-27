@@ -123,7 +123,7 @@ def read(answer, qty: int, scopes: Iterable[str], plate: Optional[dict] = None) 
             out["cost"] = {"unit": cost["unit"], "total": cost["total"]}
         margin = answer.get("margin")
         if isinstance(margin, dict):
-            # The frames show "amount · % on cost" (Khayt's cost-plus convention). The
+            # The tab shows "amount · % on cost" as a markup (Khayt's cost-plus convention). The
             # Mac adds `amount` and `pctOnCost` after #2595; until then only `pct`
             # (of the price) comes, and the tab says so. Never computed here.
             kept = {k: margin[k] for k in ("pct", "pctOnCost", "amount") if _number(margin.get(k), -math.inf)}
