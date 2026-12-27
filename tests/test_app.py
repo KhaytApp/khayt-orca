@@ -1117,25 +1117,30 @@ class TabScript(unittest.TestCase):
         # Every figure to the currency's own places (Khayt's places rule).
         self.assertEqual(en["kwd"]["rows"][:2], ["Price | 174.057 KWD", "3 × 58.019 KWD"])
         self.assertEqual(en["jpy"]["rows"][:2], ["Price | ¥ 174", "3 × ¥ 58"])
-        self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الهامش | [ريال سعودي] 40.20 · \u206647.7%\u2069 على التكلفة")
-        self.assertEqual(ar_raw["negative"]["rows"][3], "الهامش | [ريال سعودي] \u22126.30 · \u2066\u22124.8%\u2069 على التكلفة",
+        self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الإضافة على التكلفة | [ريال سعودي] 40.20 · \u206647.7%\u2069")
+        self.assertEqual(ar_raw["negative"]["rows"][3], "الإضافة على التكلفةأقل من التكلفة | [ريال سعودي] \u22126.30 · \u2066\u22124.8%\u2069",
                          "a loss keeps its minus in front in Arabic")
-        self.assertEqual(en["negative"]["rows"][3], "Margin | [Saudi riyal] \u22126.30 · \u22124.8% on cost")
+        self.assertEqual(en["negative"]["rows"][3], "MarkupBelow cost | [Saudi riyal] \u22126.30 · \u22124.8%")
         # Figma page 20, M1 (534:325 … 534:1169): amounts read the same in both languages.
-        for words, on_cost in ((en, "on cost"), (ar, "على التكلفة")):
+        for words, below in ((en, "Below cost"), (ar, "أقل من التكلفة")):
             got = {k: [r.split(" | ")[-1] for r in words[k]["rows"]] for k in ("eur", "eurLoss", "kwdLoss", "noLoss", "chf", "unknown")}
-            self.assertEqual(got["eur"], ["€ 45.00", "€ 28.60", "€ 16.40 · 57.3% " + on_cost])
-            self.assertEqual(got["eurLoss"], ["€ 20.00", "€ 28.60", "\u2212€ 8.60 · \u221230.1% " + on_cost])
-            self.assertEqual(got["kwdLoss"][2], "\u22124.050 KWD · \u221280.2% " + on_cost)
-            self.assertEqual(got["noLoss"][2], "$ 0.00 · 0.0% " + on_cost, "no minus before a zero")
+            self.assertEqual(got["eur"], ["€ 45.00", "€ 28.60", "€ 16.40 · 57.3%"])
+            self.assertEqual(got["eurLoss"], ["€ 20.00", "€ 28.60", "\u2212€ 8.60 · \u221230.1%"])
+            self.assertEqual(got["kwdLoss"][2], "\u22124.050 KWD · \u221280.2%")
+            self.assertEqual(got["noLoss"][2], "$ 0.00 · 0.0%", "no minus before a zero")
             self.assertEqual(got["chf"], ["CHF 45.00", "3 × CHF 15.00"])
             self.assertEqual(got["unknown"], ["1,240.00 SEK"], "not in Khayt's list: the code, after the number")
             self.assertNotRegex(json.dumps(words, ensure_ascii=False), "SAR|ر\\.س|[\ufdfc\u20c0\u20c1]", "a riyal amount is always the drawn symbol")
-            self.assertEqual(words["lossCls"], {"profit": "num", "loss": "num warn", "zero": "num", "noAmount": "num warn"},
-                             "a loss stands in the warning colour, beside its minus")
+            self.assertEqual(words["lossCls"], {"profit": ["num", None], "loss": ["num warn", "warn: " + below],
+                                                "zero": ["num", None], "noAmount": ["num warn", "warn: " + below]},
+                             "a loss is said in words and in the warning colour (M2)")
             piece = words["piece"]
             self.assertEqual((piece["cls"], piece["dir"], piece["svg"]["role"]), ("amt", "ltr", "img"))
             self.assertEqual((piece["svg"]["viewBox"], len(piece["paths"])), ("0 0 1124.14 1256.39", 2))
+        # M3: "active" is no word, and never "Ready"; Khayt's own states win; two machines of one name say nothing.
+        self.assertEqual(en["machines"], ["U1-01 | Printing", "U1-02", "X1C | Under service", "Old | Retired",
+                                          "Twin", "Twin", "", "New | later-state"])
+        self.assertEqual(ar["machines"][:4], ["U1-01 | قيد الطباعة", "U1-02", "X1C | تحت الصيانة", "Old | خارج الخدمة"])
         self.assertNotIn("\u2066", json.dumps(en, ensure_ascii=False), "English needs no isolates")
         self.assertTrue(en["off"]["hidden"], "off: no block at all, not a blank")
         # Before the first export (Figma page 20, P7): how to get a price; no figure, no stepper.
@@ -1150,12 +1155,12 @@ class TabScript(unittest.TestCase):
         self.assertEqual(en["on"]["qty"], "3")
         self.assertEqual(en["cost"]["rows"][2:], ["Cost | [Saudi riyal] 84.30", "Margin | 32.3% of price"])
         self.assertEqual(en["costAmount"]["rows"][3], "Margin | [Saudi riyal] 40.20 · 32.3% of price")
-        self.assertNotIn("on cost", " ".join(en["costAmount"]["rows"]), "no pctOnCost, no on-cost words")
+        self.assertNotIn("Markup", " ".join(en["costAmount"]["rows"]), "a share of the price is a margin")
         self.assertEqual(en["asDrawn"]["rows"], ["Price | [Saudi riyal] 124.50", "3 × [Saudi riyal] 41.50 · rounded to 0.50",
-                                                 "Cost | [Saudi riyal] 84.30", "Margin | [Saudi riyal] 40.20 · 47.7% on cost"],
+                                                 "Cost | [Saudi riyal] 84.30", "Markup | [Saudi riyal] 40.20 · 47.7%"],
                          "186:261 as drawn")
         self.assertEqual(ar["asDrawn"]["rows"], ["السعر | [ريال سعودي] 124.50", "3 × [ريال سعودي] 41.50 · مقرَّب إلى 0.50",
-                                                 "التكلفة | [ريال سعودي] 84.30", "الهامش | [ريال سعودي] 40.20 · 47.7% على التكلفة"],
+                                                 "التكلفة | [ريال سعودي] 84.30", "الإضافة على التكلفة | [ريال سعودي] 40.20 · 47.7%"],
                          "186:338 as drawn")
         self.assertEqual(en["one"]["rows"], ["Price | [Saudi riyal] 1,240.50"], "one piece, not rounded: no sub-line")
         self.assertEqual(en["one"]["foot"], "Priced by Khayt on the shop's computer")
