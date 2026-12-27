@@ -1131,6 +1131,8 @@ class TabScript(unittest.TestCase):
             self.assertEqual(got["chf"], ["CHF 45.00", "3 × CHF 15.00"])
             self.assertEqual(got["unknown"], ["1,240.00 SEK"], "not in Khayt's list: the code, after the number")
             self.assertNotRegex(json.dumps(words, ensure_ascii=False), "SAR|ر\\.س|[\ufdfc\u20c0\u20c1]", "a riyal amount is always the drawn symbol")
+            self.assertEqual(words["lossCls"], {"profit": "num", "loss": "num warn", "zero": "num", "noAmount": "num warn"},
+                             "a loss stands in the warning colour, beside its minus")
             piece = words["piece"]
             self.assertEqual((piece["cls"], piece["dir"], piece["svg"]["role"]), ("amt", "ltr", "img"))
             self.assertEqual((piece["svg"]["viewBox"], len(piece["paths"])), ("0 0 1124.14 1256.39", 2))

@@ -63,6 +63,9 @@ function run(lang, saved) {
     noLoss: card({ ...on, currency: 'USD', qty: 1, unit: 1, total: 1, rounded: false, cost: { unit: 1, total: 1 }, margin: { pct: -0.01, pctOnCost: -0.01, amount: -0.001 } }),
     chf: card({ ...on, currency: 'CHF', unit: 15, total: 45, rounded: false }),
     unknown: card({ ...on, currency: 'SEK', qty: 1, unit: 1240, total: 1240, rounded: false }),
+    lossCls: Object.fromEntries([['profit', 5], ['loss', -5], ['zero', -0.001], ['noAmount', undefined]].map(([k, amount]) => {
+      card({ ...on, currency: 'EUR', qty: 1, unit: 20, total: 20, rounded: false, margin: { pct: k === 'profit' ? 25 : -25, amount } });
+      return [k, els.priceBody.children[els.priceBody.children.length - 1].children[1].className]; })),
     piece: (() => { card(on); const a = els.priceBody.children[0].children[1].children[0], g = a.children[0];
       return { cls: a.className, dir: a.dir, svg: g.attrs, paths: g.children.map((c) => c.attrs.d) }; })(),
     asking: card({ state: 'asking', qty: 4 }),

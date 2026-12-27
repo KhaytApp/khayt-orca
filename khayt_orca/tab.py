@@ -10,7 +10,7 @@ shows only figures the Mac sent; the page formats them and never computes one.
 HTML = r"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-:root{color-scheme:light dark;--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#b26b00;
+:root{color-scheme:light dark;--bg:#fff;--card:#f6f8f8;--line:#e3e6e8;--t1:#101417;--t2:#697079;--brand:#216dca;--warn:#9a5b00;
   /* The Mac's status tokens (Figma Qqxg4imtKVgC3TfNGcRGOk, page 20) */
   --live:#1bb55c;--live-w:#e3f6ea;--pend:#5e6c84;--pend-w:#edf0f4;--hold:#8a6fd1;--wash:#eef4fc}
 @media (prefers-color-scheme:dark){:root{--bg:#16191c;--card:#1f2327;--line:#2c3136;--t1:#eef1f3;--t2:#9aa3ab;--brand:#4b8fe0;--warn:#e0a040;
@@ -96,7 +96,7 @@ const WORDS = {
   en: {language: 'Language', auto: 'Auto', self: 'English', brand: 'Khayt', tagline: "Send sliced files to your shop's inbox.", pairTitle: 'Pair with your shop',
     pairHow: 'In Khayt, open Connected apps, turn on Accept files from slicers and click Pair a slicer, then enter the address it shows.', pair: 'Pair',
     checkHow: 'Check that Khayt shows the same number, then approve there:', queue: 'Shop queue',
-    machines: 'Machines', sent: 'Sent from this computer', refresh: 'Refresh', unpair: 'Unpair',
+    machines: 'Machines', sent: 'Files from this computer', refresh: 'Refresh', unpair: 'Unpair',
     refreshing: 'Refreshing…', updated: (t) => 'updated ' + t, stale: (t) => "Couldn't reach Khayt · showing " + t,
     why: {'wrong-kind': 'not a G-code file', 'too-large': "too large for the shop's inbox", 'inbox-full': "the shop's inbox is full",
       'hash-mismatch': 'arrived damaged', 'gave-up': "Khayt didn't answer",
@@ -183,7 +183,7 @@ const WORDS = {
   ar: {language: 'اللغة', auto: 'تلقائي', self: 'العربية', brand: 'خيط', tagline: 'أرسل الملفات المقطّعة إلى صندوق ورشتك.', pairTitle: 'الإقران بورشتك',
     pairHow: 'في تطبيق خيط افتح «التطبيقات المتصلة» وفعّل «قبول الملفات من برامج التقطيع» واضغط «إقران برنامج تقطيع»، ثم أدخل العنوان الذي يظهر.', pair: 'إقران',
     checkHow: 'تأكد أن خيط يعرض الرقم نفسه، ثم وافق هناك:', queue: 'قائمة أعمال الورشة',
-    machines: 'الآلات', sent: 'المُرسَل من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
+    machines: 'الآلات', sent: 'ملفات من هذا الجهاز', refresh: 'تحديث', unpair: 'إلغاء الإقران',
     refreshing: 'جارٍ التحديث…', updated: (t) => 'حُدّث ' + t, stale: (t) => 'تعذّر الوصول إلى خيط · المعروض من ' + t,
     why: {'wrong-kind': 'ليس ملف G-code', 'too-large': 'أكبر مما يقبله صندوق الورشة', 'inbox-full': 'صندوق الورشة ممتلئ',
       'hash-mismatch': 'وصل تالفًا', 'gave-up': 'لم يردّ خيط',
@@ -392,7 +392,8 @@ function drawPrice(v) {
   if (p.cost) row(body, [[W.costL, 'grow'], [[money(p.cost.total, p.currency)], 'num']]);
   if (p.margin) {
     const share = p.margin.pctOnCost != null ? W.onCost(pct(p.margin.pctOnCost)) : W.ofPrice(pct(p.margin.pct));
-    row(body, [[W.marginL, 'grow'], [dots(p.margin.amount != null ? [[money(p.margin.amount, p.currency)], share] : [share]), 'num']]);
+    const loss = p.margin.amount != null ? minor(p.margin.amount, p.currency) < 0 : Number(p.margin.pct) < 0;   // as shown: none at 0.00
+    row(body, [[W.marginL, 'grow'], [dots(p.margin.amount != null ? [[money(p.margin.amount, p.currency)], share] : [share]), 'num' + (loss ? ' warn' : '')]]);
   }
   $('priceFoot').hidden = false;
   $('priceFoot').textContent = W.priced + (p.basis === 'measured' ? '' : ' · ' + W.assumed);
