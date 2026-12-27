@@ -268,6 +268,15 @@ class CutOff(unittest.TestCase):
             finally:
                 t.join(10)
 
+    def test_an_answer_without_end_is_not_read_to_the_end(self):
+        paired = pairing.Paired(base="", device_id="dev_x", key=pairing.b64(bytes(32)), mac_identity="")
+        real, pairing.MAX_REPLY = pairing.MAX_REPLY, 1000
+        self.addCleanup(setattr, pairing, "MAX_REPLY", real)
+        for raw in (b"HTTP/1.1 200 OK\r\nContent-Length: 1001\r\n\r\n" + b"x" * 1001,
+                    b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"x" * 5000):
+            with self.assertRaisesRegex(ConnectionError, "too long"):
+                self.answered(raw, lambda base: transport.Shop(base, paired, timeout=5).whoami())
+
     def test_a_cut_off_or_garbled_answer_is_a_connection_failure(self):
         paired = pairing.Paired(base="", device_id="dev_x", key=pairing.b64(bytes(32)), mac_identity="")
         with tempfile.TemporaryDirectory() as tmp:

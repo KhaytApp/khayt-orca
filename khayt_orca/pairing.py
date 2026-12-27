@@ -152,6 +152,29 @@ def garbled(e: Exception) -> ConnectionError:
     return ConnectionError(f"no usable answer ({type(e).__name__})")
 
 
+MAX_REPLY = 4 * 1024 * 1024     # far above Khayt's largest answer (the queue, cut to its first jobs)
+
+
+def read_reply(reply) -> bytes:
+    """The answer's body. Whoever is at the address may send without end, so never all of it."""
+    body = reply.read(MAX_REPLY + 1)
+    if len(body) > MAX_REPLY:
+        raise ConnectionError("no usable answer (too long)")
+    if reply.length:                            # read(n), unlike read(), says nothing of a missing rest
+        raise ConnectionError("no usable answer (cut off)")
+    return body
+
+
+def _khayt_answers_to(host: str) -> bool:
+    """An IP address, `localhost` or a `.local` name: Khayt refuses every request that names it
+    otherwise (lib/lan-auth.js hostIsLocal), so such an address could never work."""
+    host = host.lower()
+    host = host[:-1] if host.endswith(".") else host
+    if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
+        return all(int(n) <= 255 for n in host.split("."))
+    return ":" in host or host == "localhost" or host.endswith(".local")
+
+
 def shop_address(text) -> str:
     """The shop's base address from what a person typed: `192.0.2.20`, `192.0.2.20:3219`
     or `http://…`. Without a port it is Khayt's own, never port 80. ValueError: not an address."""
@@ -159,6 +182,8 @@ def shop_address(text) -> str:
     u = urllib.parse.urlsplit(text if "://" in text else "http://" + text)
     if u.scheme != "http" or not u.hostname or re.search(r"\s", u.hostname):
         raise ValueError("the shop's address is http://host:port on this network")
+    if not _khayt_answers_to(u.hostname):
+        raise ValueError("Khayt answers to an IP address or a .local name only")
     host = "[" + u.hostname + "]" if ":" in u.hostname else u.hostname
     return "http://%s:%d" % (host, DEFAULT_PORT if u.port is None else u.port)
 
@@ -183,7 +208,7 @@ def _http(method: str, url: str, body: Optional[bytes] = None, headers: Optional
     try:
         conn.request(method, path, body=body, headers=sent)
         reply = conn.getresponse()
-        return reply.status, reply.read()
+        return reply.status, read_reply(reply)
     except http.client.HTTPException as e:
         raise garbled(e)
     finally:

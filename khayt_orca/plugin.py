@@ -133,6 +133,8 @@ class _Capture(orca.slicing.SlicingPipelineCapabilityBase):
             if not path:
                 return orca.ExecutionResult.skipped(message="no G-code")
             c = controller()
+            if c and not c.paired:
+                c.not_paired(capture.export_name(path, getattr(ctx, "output_name", None)))
             if not c or not c.paired:
                 return orca.ExecutionResult.skipped(message="Not paired with a Khayt shop")
 

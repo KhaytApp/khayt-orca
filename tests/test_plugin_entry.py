@@ -111,6 +111,13 @@ class OrcaExport(Entry):
         self.assertEqual(r.kind, "success", r.message)
         self.assertEqual(c.outbox.items()[0]["file"], "OrcaSlicer export.gcode")
 
+    def test_an_export_while_not_paired_is_a_row_in_the_tab(self):
+        c = self.plugin.controller()
+        c.paired = None
+        r = self.plugin._Capture().execute(self._ctx(".70276.0.gcode.pp", "Benchy.gcode"))
+        self.assertEqual(r.kind, "skipped")
+        self.assertEqual([(i["file"], i["reason"]) for i in c.view()["sent"]], [("Benchy.gcode", "not-paired-then")])
+
     def test_a_refused_file_is_a_failure_with_an_orca_status_not_an_exception(self):
         import orca
         c = self._paired()
@@ -242,6 +249,35 @@ class OrcaExport(Entry):
                 time.sleep(0.05)
             self.assertEqual(t.sent, [says])
         self.assertEqual(set(tried), {"http://192.0.2.35:3219"})
+
+    def test_refresh_asks_the_shop_at_once_and_always_answers_the_page(self):
+        # The page's button waits for the next view: one comes also when Khayt doesn't answer.
+        import threading
+        from tests.test_app import FakeShop
+        for answer, problem in ((({"jobs": []}, "e1"), None), (OSError("gone"), "offline")):
+            with self.subTest(problem=problem):
+                c = self._paired()
+                c._proved_for = c.paired            # the shop has answered before
+                main, got = [], threading.Event()
+                FakeShop.queue_answer, FakeShop.self_answer = answer, None
+                self.addCleanup(setattr, FakeShop, "queue_answer", None)
+                ask, done = c.refresh_queue, c.refresh_now
+
+                def queue(now=False):
+                    main.append((now, threading.current_thread() is threading.main_thread()))
+                    return ask(now=now)
+
+                def finished():
+                    done()
+                    got.set()
+                c.refresh_queue, c.refresh_now = queue, finished
+                t = self.plugin._Tab()
+                deliver(t, {"type": "refresh"})
+                self.assertTrue(got.wait(5))
+                self.assertEqual(main, [(True, False)], "the person asked, and never on Orca's main thread")
+                self.assertEqual(sum(x.startswith("queue") for x in FakeShop.calls), 1)
+                self.assertEqual(t.sent[-1]["type"], "view")
+                self.assertEqual(t.sent[-1]["view"]["problem"], problem)
 
     def test_quantity_and_retry_ask_the_mac_on_a_thread(self):
         import threading
