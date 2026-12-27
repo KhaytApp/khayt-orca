@@ -1043,7 +1043,7 @@ class TabScript(unittest.TestCase):
     def test_the_price_card_in_arabic_as_drawn(self):
         # Figma 186:338 (AR): the stepper reads − 3 + as in English, and the figures are
         # in the page's font. A monospace font has no Arabic letters, so words like
-        # «من التكلفة» in one came out unjoined (headless Chrome, Dec 9 2026).
+        # «على التكلفة» in one came out unjoined (headless Chrome, Dec 9 2026).
         import html.parser
 
         class Find(html.parser.HTMLParser):
@@ -1117,12 +1117,12 @@ class TabScript(unittest.TestCase):
         # Every figure to the currency's own places (Khayt's places rule).
         self.assertEqual(en["kwd"]["rows"][:2], ["Price | 174.057 KWD", "3 × 58.019 KWD"])
         self.assertEqual(en["jpy"]["rows"][:2], ["Price | ¥ 174", "3 × ¥ 58"])
-        self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الهامش | [ريال سعودي] 40.20 · \u206647.7%\u2069 من التكلفة")
-        self.assertEqual(ar_raw["negative"]["rows"][3], "الهامش | [ريال سعودي] \u22126.30 · \u2066\u22124.8%\u2069 من التكلفة",
+        self.assertEqual(ar_raw["asDrawn"]["rows"][3], "الهامش | [ريال سعودي] 40.20 · \u206647.7%\u2069 على التكلفة")
+        self.assertEqual(ar_raw["negative"]["rows"][3], "الهامش | [ريال سعودي] \u22126.30 · \u2066\u22124.8%\u2069 على التكلفة",
                          "a loss keeps its minus in front in Arabic")
         self.assertEqual(en["negative"]["rows"][3], "Margin | [Saudi riyal] \u22126.30 · \u22124.8% on cost")
         # Figma page 20, M1 (534:325 … 534:1169): amounts read the same in both languages.
-        for words, on_cost in ((en, "on cost"), (ar, "من التكلفة")):
+        for words, on_cost in ((en, "on cost"), (ar, "على التكلفة")):
             got = {k: [r.split(" | ")[-1] for r in words[k]["rows"]] for k in ("eur", "eurLoss", "kwdLoss", "noLoss", "chf", "unknown")}
             self.assertEqual(got["eur"], ["€ 45.00", "€ 28.60", "€ 16.40 · 57.3% " + on_cost])
             self.assertEqual(got["eurLoss"], ["€ 20.00", "€ 28.60", "\u2212€ 8.60 · \u221230.1% " + on_cost])
@@ -1153,7 +1153,7 @@ class TabScript(unittest.TestCase):
                                                  "Cost | [Saudi riyal] 84.30", "Margin | [Saudi riyal] 40.20 · 47.7% on cost"],
                          "186:261 as drawn")
         self.assertEqual(ar["asDrawn"]["rows"], ["السعر | [ريال سعودي] 124.50", "3 × [ريال سعودي] 41.50 · مقرَّب إلى 0.50",
-                                                 "التكلفة | [ريال سعودي] 84.30", "الهامش | [ريال سعودي] 40.20 · 47.7% من التكلفة"],
+                                                 "التكلفة | [ريال سعودي] 84.30", "الهامش | [ريال سعودي] 40.20 · 47.7% على التكلفة"],
                          "186:338 as drawn")
         self.assertEqual(en["one"]["rows"], ["Price | [Saudi riyal] 1,240.50"], "one piece, not rounded: no sub-line")
         self.assertEqual(en["one"]["foot"], "Priced by Khayt on the shop's computer")
