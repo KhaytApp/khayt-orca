@@ -181,6 +181,22 @@ class KhaytLanServer(unittest.TestCase):
         norm = lambda t: dict(re.findall(r"([A-Z]{3}): *(\d)", t))
         self.assertEqual(norm(ours), norm(theirs))
 
+    def test_the_tab_writes_currencies_as_khayt_does(self):
+        # The sign and its side are lib/currencies.js's; the riyal's shape is lib/invoice-document.js's.
+        import re
+        from khayt_orca import tab
+        with open(os.path.join(KHAYT_DIR, "lib", "currencies.js"), encoding="utf-8") as f:
+            rows = re.findall(r"([A-Z]{3}): \{ symbol: '([^']+)', label: [^}]*pos: '(before|after)'", f.read())
+        self.assertGreater(len(rows), 20)
+        ours = dict(re.findall(r"([A-Z]{3}): '([^']+)'", re.search(r"const BEFORE = (\{[^}]*\});", tab.HTML).group(1)))
+        self.assertEqual(ours, {code: sign for code, sign, side in rows if side == "before"})
+        self.assertEqual([code for code, sign, side in rows if side == "after" and sign != code], [])
+        with open(os.path.join(KHAYT_DIR, "lib", "invoice-document.js"), encoding="utf-8") as f:
+            svg = re.search(r"const RIYAL_SVG =(.*?);\n", f.read(), re.S).group(1)
+        shape = re.findall(r'<path d="([^"]+)"', svg)
+        self.assertEqual(re.findall(r"'([^']+)'", re.search(r"const RIYAL = \[(.*?)\];", tab.HTML, re.S).group(1)), shape)
+        self.assertIn("viewBox: '" + re.search(r'viewBox="([^"]+)"', svg).group(1) + "'", tab.HTML)
+
     def test_losing_the_grant_takes_the_block_away(self):
         self.cmd(cmd="prices", on=True)
         self.cmd(cmd="grant", grant="cost")

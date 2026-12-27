@@ -5,14 +5,14 @@ const src = fs.readFileSync(0, 'utf8');
 function run(lang, saved) {
   const els = {};
   const mk = (id) => ({ id, nodeType: 1, hidden: false, textContent: '', className: '', dataset: {}, disabled: false, children: [],
-    appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, focus() { ctx.document.activeElement = this; }, onclick: null });
+    appendChild(c) { this.children.push(c); }, append(...c) { this.children.push(...c); }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, replaceChildren() { this.children = []; }, focus() { ctx.document.activeElement = this; }, onclick: null });
   const ids = ['shop','fresh','problem','pairCard','addr','pairBtn','checkRow','check','queueCard','inbox','jobs','machinesCard','machines','sentCard','sent','actions','refresh','unpair','priceCard','qty','qMinus','qPlus','priceBody','priceFoot','lang','stepper','qtyLabel','stepCard','moveCard','moveRow','newAddr','moveSave','moveCancel','moveWhyRow','moveWhy','move','version','strangerCard','strangerMove','strangerUnpair','unpairCard','unpairWhat','unpairYes','unpairNo'];
   for (const id of ids) els[id] = mk(id);
   const wkeys = { language: 'lang', tagline: 'shop', pairTitle: 'pairCard', pairHow: 'addr', pair: 'pairBtn', checkHow: 'check', queue: 'inbox', machines: 'machines', sent: 'sent', refresh: 'refresh', unpair: 'unpair' };
   const wEls = Object.keys(wkeys).map((k) => ({ dataset: { w: k }, textContent: '' }));
   let handler; const posted = [];
   const ctx = {
-    document: { getElementById: (id) => els[id], createElement: () => mk('x'), querySelectorAll: () => wEls,
+    document: { getElementById: (id) => els[id], createElement: () => mk('x'), createElementNS: (ns, name) => mk(name), querySelectorAll: () => wEls,
       documentElement: {}, addEventListener() {}, hidden: false },
     navigator: { language: lang },
     orca: { onMessage: (cb) => { handler = cb; }, postMessage: (m) => posted.push(m) },
@@ -26,7 +26,9 @@ function run(lang, saved) {
   const firstPosted = posted[0];
   // The price card, one state at a time (sample figures only).
   const base = { paired: true, shop: 'Sample Print Shop', jobs: [], more: 0, machines: [], inboxWaiting: 0, sent: [], problem: null, updatedAt: null };
-  const text = (el) => el.children.map((r) => r.children.map((c) => c.textContent).join(' | '));
+  // What a cell reads as: its words, or its pieces in order; a drawing is its name in brackets.
+  const read = (c) => typeof c === 'string' ? c : c.id === 'svg' ? '[' + c.attrs['aria-label'] + ']' : c.children.length ? c.children.map(read).join('') : c.textContent;
+  const text = (el) => el.children.map((r) => r.children.map(read).join(' | '));
   const card = (price) => {
     handler({ type: 'view', view: { ...base, price } });
     return { hidden: els.priceCard.hidden, rows: text(els.priceBody), foot: els.priceFoot.hidden ? null : els.priceFoot.textContent, qty: els.qty.textContent };
@@ -54,6 +56,15 @@ function run(lang, saved) {
     oldKhaytKwd: card({ ...on, qty: 3, currency: 'KWD', unit: 0.1, total: 0.3, rounded: false }),
     kwd: card({ ...on, currency: 'KWD', unit: 58.019, total: 174.057, rounded: false }),
     jpy: card({ ...on, currency: 'JPY', unit: 58, total: 174, rounded: false }),
+    // Page 20, M1: the shop's own sign, on the side Khayt writes it; a loss with its minus first.
+    eur: card({ ...on, currency: 'EUR', qty: 1, unit: 45, total: 45, rounded: false, cost: { unit: 28.6, total: 28.6 }, margin: { pct: 36.4, pctOnCost: 57.34, amount: 16.4 } }),
+    eurLoss: card({ ...on, currency: 'EUR', qty: 1, unit: 20, total: 20, rounded: false, cost: { unit: 28.6, total: 28.6 }, margin: { pct: -43, pctOnCost: -30.07, amount: -8.6 } }),
+    kwdLoss: card({ ...on, currency: 'KWD', qty: 1, unit: 1, total: 1, rounded: false, cost: { unit: 5.05, total: 5.05 }, margin: { pct: -405, pctOnCost: -80.2, amount: -4.05 } }),
+    noLoss: card({ ...on, currency: 'USD', qty: 1, unit: 1, total: 1, rounded: false, cost: { unit: 1, total: 1 }, margin: { pct: -0.01, pctOnCost: -0.01, amount: -0.001 } }),
+    chf: card({ ...on, currency: 'CHF', unit: 15, total: 45, rounded: false }),
+    unknown: card({ ...on, currency: 'SEK', qty: 1, unit: 1240, total: 1240, rounded: false }),
+    piece: (() => { card(on); const a = els.priceBody.children[0].children[1].children[0], g = a.children[0];
+      return { cls: a.className, dir: a.dir, svg: g.attrs, paths: g.children.map((c) => c.attrs.d) }; })(),
     asking: card({ state: 'asking', qty: 4 }),
     unreachable: card({ state: 'unreachable', qty: 3 }),
     noMaterial: card({ state: 'unpriced', reason: 'no-material', qty: 3, type: 'PETG' }),
